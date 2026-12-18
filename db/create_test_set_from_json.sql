@@ -2,7 +2,7 @@
 -- create_test_set_from_json.sql
 --
 -- 문제지와 실제 문항을 생성한다. CSV 제목 행은 프론트에서 제외하며,
--- p_items에는 채점 대상 문항만 전달한다.
+-- p_items에는 객관식과 주관식 문항을 모두 전달한다.
 --
 -- 표시 메타데이터 호환 기본값:
 --   display_item_no -> item_no
@@ -41,6 +41,7 @@ declare
   v_section_display_duplicate_count integer;
   v_display_order_duplicate_count integer;
   v_invalid_count integer;
+  v_invalid_answer_entry integer;
   v_source_category text;
   v_has_titled_items boolean;
   v_has_untitled_items boolean;
@@ -111,6 +112,38 @@ begin
 
   if v_invalid_count > 0 then
     raise exception 'P_ITEMS_REQUIRED_FIELDS_MISSING';
+  end if;
+
+  -- 객관식 정답은 숫자 한 개 또는 구분자(|, 쉼표)로 나눈 숫자 목록이다.
+  -- 기존 정규화 함수가 사용하는 integer 범위도 저장 전에 확인한다.
+  select min(j.input_order)::integer
+  into v_invalid_answer_entry
+  from jsonb_array_elements(p_items) with ordinality as j(item, input_order)
+  where not auto_grading.is_subjective_answer_key(j.item ->> 'answer_key')
+    and exists (
+      select 1
+      from regexp_split_to_table(j.item ->> 'answer_key', '[|,]') as part(token)
+      cross join lateral (
+        select nullif(ltrim(btrim(part.token), '0'), '') as significant_digits
+      ) as number
+      where case
+        when btrim(part.token) !~ '^[0-9]+$' then true
+        when length(number.significant_digits) > 10 then true
+        else number.significant_digits::bigint > 2147483647
+      end
+    );
+
+  if v_invalid_answer_entry is not null then
+    raise exception 'P_ITEMS_ANSWER_KEY_INVALID'
+      using detail = format('Invalid answer_key in p_items entry %s.', v_invalid_answer_entry);
+  end if;
+
+  if not exists (
+    select 1
+    from jsonb_array_elements(p_items) as j(item)
+    where not auto_grading.is_subjective_answer_key(j.item ->> 'answer_key')
+  ) then
+    raise exception 'P_ITEMS_NO_OBJECTIVE';
   end if;
 
   -- item_no는 PostgreSQL integer 범위의 양의 정수여야 한다.
@@ -306,6 +339,7 @@ begin
     display_order,
     choice_count,
     answer_key_raw,
+    item_type,
     topic_tag,
     note
   )
@@ -331,6 +365,10 @@ begin
       else btrim(j.item ->> 'choice_count')::integer
     end as choice_count,
     btrim(j.item ->> 'answer_key'),
+    case
+      when auto_grading.is_subjective_answer_key(j.item ->> 'answer_key') then 'subjective'
+      else 'objective'
+    end,
     nullif(btrim(j.item ->> 'topic_tag'), ''),
     nullif(btrim(j.item ->> 'note'), '')
   from jsonb_array_elements(p_items) with ordinality as j(item, input_order)

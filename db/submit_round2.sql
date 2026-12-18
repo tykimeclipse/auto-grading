@@ -10,9 +10,13 @@ as $$
 declare
   v_attempt                  auto_grading.attempts%rowtype;
   v_total_items              integer;
+  v_test_set_item_count      integer;
+  v_actual_item_count        integer;
+  v_objective_item_count     integer;
   v_payload_count            integer;
   v_distinct_item_count      integer;
   v_valid_retry_item_count   integer;
+  v_has_subjective_item      boolean;
   v_round1_wrong_count       integer;
   v_round1_correct_count     integer;
   v_round2_correct_count     integer;
@@ -48,29 +52,55 @@ begin
       using errcode = 'P0001';
   end if;
 
-  select ts.total_items
-    into v_total_items
-  from auto_grading.test_sets as ts
-  where ts.id = v_attempt.test_set_id;
+  v_total_items := v_attempt.total_items;
 
-  if v_total_items is null then
+  select ts.total_items, count(ti.id), count(ti.id) filter (where ti.item_type = 'objective')
+    into v_test_set_item_count, v_actual_item_count, v_objective_item_count
+  from auto_grading.test_sets as ts
+  left join auto_grading.test_items as ti on ti.test_set_id = ts.id
+  where ts.id = v_attempt.test_set_id
+  group by ts.id;
+
+  if not found then
     raise exception 'TEST_SET_NOT_FOUND'
       using errcode = 'P0001';
   end if;
 
-  with parsed as (
-    select
-      (x.item_no)::integer as item_no,
-      nullif(btrim(x.answer), '') as selected_answer_raw
-    from jsonb_to_recordset(p_responses) as x(item_no text, answer text)
-  )
+  if v_actual_item_count <> v_test_set_item_count then
+    raise exception 'TEST_SET_ITEM_COUNT_INCONSISTENT'
+      using errcode = 'P0001';
+  end if;
+
+  if v_objective_item_count = 0 or v_total_items is distinct from v_objective_item_count then
+    raise exception 'ATTEMPT_OBJECTIVE_COUNT_MISMATCH'
+      using errcode = 'P0001';
+  end if;
+
   select
     count(*),
-    count(distinct item_no)
+    count(distinct p.item_no),
+    count(r1.id),
+    coalesce(bool_or(ti.item_type = 'subjective'), false)
   into
     v_payload_count,
-    v_distinct_item_count
-  from parsed;
+    v_distinct_item_count,
+    v_valid_retry_item_count,
+    v_has_subjective_item
+  from jsonb_to_recordset(p_responses) as p(item_no integer)
+  left join auto_grading.test_items as ti
+    on ti.test_set_id = v_attempt.test_set_id
+   and ti.item_no = p.item_no
+  left join auto_grading.responses as r1
+    on r1.test_item_id = ti.id
+   and r1.attempt_id = p_attempt_id
+   and r1.round_no = 1
+   and r1.is_correct = false
+   and ti.item_type = 'objective';
+
+  if v_has_subjective_item then
+    raise exception 'SUBJECTIVE_ITEM_IN_PAYLOAD'
+      using errcode = 'P0001';
+  end if;
 
   if v_payload_count <> v_distinct_item_count then
     raise exception 'DUPLICATE_ITEM_NO_IN_PAYLOAD'
@@ -88,7 +118,8 @@ begin
     on ti.id = r.test_item_id
   where r.attempt_id = p_attempt_id
     and r.round_no = 1
-    and ti.test_set_id = v_attempt.test_set_id;
+    and ti.test_set_id = v_attempt.test_set_id
+    and ti.item_type = 'objective';
 
   if v_round1_wrong_count = 0 then
     raise exception 'NO_RETRY_ITEMS_FOUND'
@@ -99,24 +130,6 @@ begin
     raise exception 'PAYLOAD_ITEM_COUNT_MISMATCH_FOR_ROUND2'
       using errcode = 'P0001';
   end if;
-
-  with parsed as (
-    select
-      (x.item_no)::integer as item_no,
-      nullif(btrim(x.answer), '') as selected_answer_raw
-    from jsonb_to_recordset(p_responses) as x(item_no text, answer text)
-  )
-  select count(*)
-    into v_valid_retry_item_count
-  from parsed as p
-  join auto_grading.test_items as ti
-    on ti.test_set_id = v_attempt.test_set_id
-   and ti.item_no = p.item_no
-  join auto_grading.responses as r1
-    on r1.test_item_id = ti.id
-   and r1.attempt_id = p_attempt_id
-   and r1.round_no = 1
-   and r1.is_correct = false;
 
   if v_valid_retry_item_count <> v_payload_count then
     raise exception 'INVALID_RETRY_ITEM_SET'
@@ -139,6 +152,7 @@ begin
     join auto_grading.test_items as ti
       on ti.test_set_id = v_attempt.test_set_id
      and ti.item_no = p.item_no
+     and ti.item_type = 'objective'
     join auto_grading.responses as r1
       on r1.test_item_id = ti.id
      and r1.attempt_id = p_attempt_id
@@ -180,7 +194,8 @@ begin
   where r.attempt_id = p_attempt_id
     and r.round_no = 2
     and r.is_correct = true
-    and ti.test_set_id = v_attempt.test_set_id;
+    and ti.test_set_id = v_attempt.test_set_id
+    and ti.item_type = 'objective';
 
   v_final_correct_count := v_round1_correct_count + v_round2_correct_count;
   v_wrong_count := v_total_items - v_final_correct_count;
@@ -191,14 +206,13 @@ begin
   );
 
   select coalesce(
-           array_agg(ti.item_no order by ti.item_no),
+           array_agg(ti.item_no order by ti.display_order, ti.item_no),
            '{}'::integer[]
          )
     into v_remaining_item_nos
   from auto_grading.responses as r1
   join auto_grading.test_items as ti
     on ti.id = r1.test_item_id
-  -- 방어적 처리: round2 응답 row가 없는 비정상 상황도 오답으로 간주하기 위해 LEFT JOIN 사용
   left join auto_grading.responses as r2
     on r2.attempt_id = r1.attempt_id
    and r2.test_item_id = r1.test_item_id
@@ -207,6 +221,7 @@ begin
     and r1.round_no = 1
     and r1.is_correct = false
     and ti.test_set_id = v_attempt.test_set_id
+    and ti.item_type = 'objective'
     and coalesce(r2.is_correct, false) = false;
 
   if v_wrong_count = 0 then
@@ -218,10 +233,11 @@ begin
   update auto_grading.attempts as a
      set current_round       = 2,
          final_score_percent = v_final_score_percent,
-         status              = v_next_status
+         status              = v_next_status,
+         round2_submitted_at = coalesce(a.round2_submitted_at, now()),
+         completed_at        = coalesce(a.completed_at, now())
    where a.id = p_attempt_id;
 
-  -- attempt 요약 갱신
   perform auto_grading.refresh_attempt_summary(p_attempt_id);
 
   return jsonb_build_object(

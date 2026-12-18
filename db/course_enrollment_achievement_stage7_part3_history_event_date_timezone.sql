@@ -1,11 +1,12 @@
 -- ============================================================================
 -- course_enrollment_achievement_stage7_part3_history_event_date_timezone.sql
 --
--- 7단계 part 3: 기존 시험 기록과 대단원별 상세의 평가일 기준을 통일한다.
+-- 기존 시험 기록의 평가일 기준과 혼합 시험지의 채점 분모를 통일한다.
 --
 -- 변경 범위:
---   - _student_achievement_history_core의 event_date만 Asia/Seoul 기준으로 고정
---   - 반환 컬럼·점수 산식·정렬·권한은 변경하지 않음
+--   - event_date는 Asia/Seoul 기준으로 계산
+--   - 이력에 표시할 문항 수와 점수 재계산이 같은 채점 분모를 사용
+--   - 혼합 시험지 1단계 스키마 적용 후 실행
 --
 -- 배포 후 실행:
 --   1. audit_course_enrollment_achievement_stage7_part3_history_event_date_timezone.sql
@@ -87,12 +88,10 @@ begin
   test_item_counts as (
     select
       ti.test_set_id,
-      count(*)::integer as item_count
+      count(*)::integer as objective_count
     from auto_grading.test_items ti
-    where ti.test_set_id in (
-      select distinct ba.test_set_id
-      from base_assignments ba
-    )
+    where ti.item_type = 'objective'
+      and ti.test_set_id in (select ba.test_set_id from base_assignments ba)
     group by ti.test_set_id
   ),
   ranked_attempts as (
@@ -133,159 +132,110 @@ begin
     from ranked_attempts
     where rn = 1
   ),
-  history_base as (
+  history_inputs as (
     select
       ba.assignment_id,
       ba.test_set_id,
       ts.title as test_title,
       ts.source_type,
       ba.assigned_at,
-      (
-        coalesce(
-          la.completed_at,
-          la.round2_submitted_at,
-          la.round1_submitted_at,
-          la.started_at,
-          ba.assigned_at
-        ) at time zone 'Asia/Seoul'
-      )::date as event_date,
+      ba.assignment_updated_at,
+      la.started_at,
+      la.round1_submitted_at,
+      la.round2_submitted_at,
+      la.completed_at,
+      la.updated_at as attempt_updated_at,
+      la.first_correct_count,
+      la.final_correct_count,
+      la.teacher_final_correct_count,
+      la.first_score_percent,
+      la.final_score_percent,
+      la.teacher_final_score_percent,
+      -- 분모가 0인 과거 응시는 문항 수로 보완한다. 수동 평가는 등록 당시 전체 수를 쓴다.
       coalesce(
-        nullif(tic.item_count, 0),
-        la.attempt_total_items,
+        nullif(la.attempt_total_items, 0),
+        case when ts.source_type <> 'manual' then nullif(tic.objective_count, 0) end,
         ts.total_items,
         0
-      ) as total_items,
-      la.first_correct_count as round1_correct_count,
-      case
-        when la.round1_submitted_at is not null
-          and la.first_score_percent is not null
-          then round(la.first_score_percent::numeric, 1)
-        when la.round1_submitted_at is not null
-          and la.first_correct_count is not null
-          and coalesce(
-            nullif(tic.item_count, 0),
-            la.attempt_total_items,
-            ts.total_items,
-            0
-          ) > 0
-          then round(
-            (la.first_correct_count::numeric * 100)
-            / coalesce(
-              nullif(tic.item_count, 0),
-              la.attempt_total_items,
-              ts.total_items
-            ),
-            1
-          )
-        else null
-      end as round1_score_percent,
-      case
-        when ts.source_type = 'manual' then null
-        else la.final_correct_count
-      end as round2_correct_count,
-      case
-        when ts.source_type = 'manual' then null
-        when la.round2_submitted_at is not null
-          and la.final_score_percent is not null
-          then round(la.final_score_percent::numeric, 1)
-        when la.round2_submitted_at is not null
-          and la.final_correct_count is not null
-          and coalesce(
-            nullif(tic.item_count, 0),
-            la.attempt_total_items,
-            ts.total_items,
-            0
-          ) > 0
-          then round(
-            (la.final_correct_count::numeric * 100)
-            / coalesce(
-              nullif(tic.item_count, 0),
-              la.attempt_total_items,
-              ts.total_items
-            ),
-            1
-          )
-        else null
-      end as round2_score_percent,
-      case
-        when ts.source_type = 'manual' then la.teacher_final_correct_count
-        else coalesce(la.teacher_final_correct_count, la.final_correct_count)
-      end as final_correct_count,
-      case
-        when ts.source_type = 'manual' then
-          case
-            when la.teacher_final_score_percent is not null
-              then round(la.teacher_final_score_percent::numeric, 1)
-            else null
-          end
-        else
-          case
-            when coalesce(
-              la.teacher_final_score_percent,
-              la.final_score_percent
-            ) is not null
-              then round(coalesce(
-                la.teacher_final_score_percent,
-                la.final_score_percent
-              )::numeric, 1)
-            when coalesce(
-              la.teacher_final_correct_count,
-              la.final_correct_count
-            ) is not null
-              and coalesce(
-                nullif(tic.item_count, 0),
-                la.attempt_total_items,
-                ts.total_items,
-                0
-              ) > 0
-              then round(
-                (coalesce(
-                  la.teacher_final_correct_count,
-                  la.final_correct_count
-                )::numeric * 100)
-                / coalesce(
-                  nullif(tic.item_count, 0),
-                  la.attempt_total_items,
-                  ts.total_items
-                ),
-                1
-              )
-            else null
-          end
-      end as final_score_percent,
-      case
-        when la.teacher_final_score_percent is not null
-          then round(la.teacher_final_score_percent::numeric, 1)
-        when la.teacher_final_correct_count is not null
-          and coalesce(
-            nullif(tic.item_count, 0),
-            la.attempt_total_items,
-            ts.total_items,
-            0
-          ) > 0
-          then round(
-            (la.teacher_final_correct_count::numeric * 100)
-            / coalesce(
-              nullif(tic.item_count, 0),
-              la.attempt_total_items,
-              ts.total_items
-            ),
-            1
-          )
-        else null
-      end as teacher_final_score_percent,
-      coalesce(
-        la.completed_at,
-        la.round2_submitted_at,
-        la.round1_submitted_at,
-        la.updated_at,
-        ba.assignment_updated_at,
-        ba.assigned_at
-      ) as last_activity_at
+      ) as total_items
     from base_assignments ba
     left join latest_attempt la on la.assignment_id = ba.assignment_id
     left join auto_grading.test_sets ts on ts.id = ba.test_set_id
     left join test_item_counts tic on tic.test_set_id = ba.test_set_id
+  ),
+  history_base as (
+    select
+      hi.assignment_id,
+      hi.test_set_id,
+      hi.test_title,
+      hi.source_type,
+      hi.assigned_at,
+      (
+        coalesce(
+          hi.completed_at,
+          hi.round2_submitted_at,
+          hi.round1_submitted_at,
+          hi.started_at,
+          hi.assigned_at
+        ) at time zone 'Asia/Seoul'
+      )::date as event_date,
+      hi.total_items,
+      hi.first_correct_count as round1_correct_count,
+      case
+        when hi.round1_submitted_at is not null
+          and hi.first_score_percent is not null
+          then round(hi.first_score_percent::numeric, 1)
+        when hi.round1_submitted_at is not null
+          and hi.first_correct_count is not null
+          and hi.total_items > 0
+          then round(hi.first_correct_count::numeric * 100 / hi.total_items, 1)
+        else null
+      end as round1_score_percent,
+      case
+        when hi.source_type = 'manual' then null
+        else hi.final_correct_count
+      end as round2_correct_count,
+      case
+        when hi.source_type = 'manual' then null
+        when hi.round2_submitted_at is not null
+          and hi.final_score_percent is not null
+          then round(hi.final_score_percent::numeric, 1)
+        when hi.round2_submitted_at is not null
+          and hi.final_correct_count is not null
+          and hi.total_items > 0
+          then round(hi.final_correct_count::numeric * 100 / hi.total_items, 1)
+        else null
+      end as round2_score_percent,
+      case
+        when hi.source_type = 'manual' then hi.teacher_final_correct_count
+        else coalesce(hi.teacher_final_correct_count, hi.final_correct_count)
+      end as final_correct_count,
+      case
+        when hi.source_type = 'manual'
+          then round(hi.teacher_final_score_percent::numeric, 1)
+        when coalesce(hi.teacher_final_score_percent, hi.final_score_percent) is not null
+          then round(coalesce(hi.teacher_final_score_percent, hi.final_score_percent)::numeric, 1)
+        when hi.total_items > 0
+          then round(coalesce(hi.teacher_final_correct_count, hi.final_correct_count)::numeric * 100 / hi.total_items, 1)
+        else null
+      end as final_score_percent,
+      case
+        when hi.teacher_final_score_percent is not null
+          then round(hi.teacher_final_score_percent::numeric, 1)
+        when hi.teacher_final_correct_count is not null
+          and hi.total_items > 0
+          then round(hi.teacher_final_correct_count::numeric * 100 / hi.total_items, 1)
+        else null
+      end as teacher_final_score_percent,
+      coalesce(
+        hi.completed_at,
+        hi.round2_submitted_at,
+        hi.round1_submitted_at,
+        hi.attempt_updated_at,
+        hi.assignment_updated_at,
+        hi.assigned_at
+      ) as last_activity_at
+    from history_inputs hi
   )
   select
     hb.assignment_id,
@@ -321,7 +271,7 @@ comment on function auto_grading._student_achievement_history_core(
   text,
   uuid,
   integer
-) is '비공개 공통 코어. 기존 시험 기록 반환 계약을 유지하며 범위별 기록과 Asia/Seoul 기준 평가일을 반환.';
+) is '비공개 공통 코어. 범위별 시험 기록, 응시 기준 채점 문항 수와 Asia/Seoul 기준 평가일을 반환.';
 
 notify pgrst, 'reload schema';
 

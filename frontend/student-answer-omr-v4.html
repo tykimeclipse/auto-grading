@@ -348,6 +348,12 @@
             min-width: 0;
         }
 
+        .omr-subjective-note {
+            color: #4b5563;
+            font-size: 13px;
+            line-height: 1.4;
+        }
+
         .omr-choice {
             min-width: 32px;
             min-height: 32px;
@@ -923,6 +929,8 @@
                 case 'COURSE_INACTIVE':
                 case 'ASSIGNMENT_CLOSED':
                     return '종료된 강좌이거나 마감된 시험이어서 새로 응시할 수 없습니다.';
+                case 'NO_OBJECTIVE_ITEMS':
+                    return '이 시험의 답안 입력을 시작할 수 없습니다. 선생님께 문의해 주세요.';
                 default:
                     return `시험을 불러오지 못했습니다. ${code}`.trim();
             }
@@ -1004,6 +1012,7 @@
                 section_order: toPositiveInteger(item?.section_order, 1),
                 section_title: normalizeSectionTitle(item?.section_title),
                 display_order: toPositiveInteger(item?.display_order, itemNo),
+                item_type: item?.item_type === 'subjective' ? 'subjective' : 'objective',
                 choice_count: Number(item?.choice_count || (item?.answer_type === 'ox' ? 2 : 5) || 5),
                 allows_multiple: Boolean(item?.allows_multiple || false),
                 selected_answer: item?.selected_answer == null ? '' : String(item.selected_answer)
@@ -1053,13 +1062,17 @@
         }
 
         function getVisibleItems() {
-            if (state.currentRound === 2 && Array.isArray(state.retryItemNos) && state.retryItemNos.length) {
-                const retrySet = new Set(state.retryItemNos.map(n => String(n)));
-                // retry_item_nos는 멤버십에만 사용한다. 화면 순서는 항상
-                // display_order로 정렬된 state.items를 따라야 한다.
-                return state.items.filter(item => retrySet.has(String(item.item_no)));
-            }
-            return [...state.items];
+            if (state.currentRound !== 2) return [...state.items];
+
+            const retrySet = new Set(state.retryItemNos);
+            // 재풀이에서도 화면 순서는 display_order로 정렬된 state.items를 따른다.
+            return state.items.filter(item =>
+                item.item_type === 'objective' && retrySet.has(String(item.item_no))
+            );
+        }
+
+        function getInputItems() {
+            return state.activeItems.filter(item => item.item_type === 'objective');
         }
 
         function saveLocalAnswers() {
@@ -1071,7 +1084,8 @@
         }
 
         function restoreLocalAnswers() {
-            if (!state.activeItems.length) return;
+            const inputItems = getInputItems();
+            if (!inputItems.length) return;
 
             const raw = localStorage.getItem(getStorageKey());
             if (!raw) return;
@@ -1080,11 +1094,11 @@
                 const saved = JSON.parse(raw);
                 if (!saved || typeof saved !== 'object') return;
 
-                const visibleNos = new Set(state.activeItems.map(item => String(item.item_no)));
+                const inputNos = new Set(inputItems.map(item => String(item.item_no)));
 
                 Object.entries(saved).forEach(([itemNo, value]) => {
                     const key = String(itemNo);
-                    if (visibleNos.has(key)) {
+                    if (inputNos.has(key)) {
                         state.answers[key] = String(value);
                     }
                 });
@@ -1102,6 +1116,15 @@
             no.className = 'omr-no';
             no.textContent = String(getDisplayItemNo(item));
             no.setAttribute('aria-label', getItemAriaLabel(item));
+            row.appendChild(no);
+
+            if (item.item_type === 'subjective') {
+                const note = document.createElement('div');
+                note.className = 'omr-subjective-note';
+                note.textContent = '주관식 · 문제지에 작성';
+                row.appendChild(note);
+                return row;
+            }
 
             const choices = document.createElement('div');
             choices.className = 'omr-choices';
@@ -1132,7 +1155,6 @@
                 choices.appendChild(btn);
             });
 
-            row.appendChild(no);
             row.appendChild(choices);
 
             return row;
@@ -1141,7 +1163,7 @@
         function updateItemUI(itemNo) {
             const key = String(itemNo);
             const row = document.querySelector(`[data-item-no="${key}"]`);
-            const item = state.activeItems.find(i => String(i.item_no) === key);
+            const item = getInputItems().find(i => String(i.item_no) === key);
 
             if (!row || !item) return;
 
@@ -1260,7 +1282,8 @@
         }
 
         function toggleAnswer(item, clickedValue) {
-            if (state.status === 'completed' || state.status === 'needs_review' || state.submitting) return;
+            if (item.item_type !== 'objective' || state.status === 'completed' ||
+                state.status === 'needs_review' || state.submitting) return;
 
             const key = String(item.item_no);
             const current = state.answers[key] || '';
@@ -1286,7 +1309,7 @@
         }
 
         function buildSubmissionPayload() {
-            return state.activeItems.map(item => ({
+            return getInputItems().map(item => ({
                 // display_item_no는 화면 전용이며 제출·채점 키는 내부 item_no다.
                 item_no: String(item.item_no),
                 answer: state.answers[String(item.item_no)] || ''
@@ -1438,7 +1461,7 @@
                 type: 'round1',
                 correctCount: Number(result.correct_count || 0),
                 wrongCount: Number(result.wrong_count || 0),
-                totalItems: Number(state.totalItems || 0),
+                totalItems: Number(result.total_items ?? state.totalItems),
                 scorePercent: Number(result.first_score_percent || 0),
                 retryItemNos: (result.retry_item_nos || []).map(n => String(n))
             };
@@ -1505,15 +1528,14 @@
             state.testTitle = result.title || result.test_title || 'OMR 입력';
             state.studentName = result.student_name || '';
 
+            state.activeItems = getVisibleItems();
             state.answers = {};
-            state.items.forEach(item => {
+            getInputItems().forEach(item => {
                 const selected = item.selected_answer || '';
                 if (selected) {
                     state.answers[String(item.item_no)] = String(selected);
                 }
             });
-
-            state.activeItems = getVisibleItems();
 
             if (state.status === 'completed' || state.status === 'needs_review') {
                 state.resultSummary = buildFinishedResultSummaryFromAttempt(result);
@@ -1533,7 +1555,7 @@
         }
 
         function getMissingItems() {
-            return state.activeItems
+            return getInputItems()
                 .filter(item => {
                     const v = state.answers[String(item.item_no)];
                     return !v || String(v).trim() === '';
@@ -1557,6 +1579,12 @@
             if (state.submitting) return;
             if (state.status === 'completed' || state.status === 'needs_review') return;
 
+            const payload = buildSubmissionPayload();
+            if (!payload.length) {
+                alert('제출할 답안 문항을 확인할 수 없습니다. 선생님께 문의해 주세요.');
+                return;
+            }
+
             const ok = confirmBeforeSubmit();
             if (!ok) return;
 
@@ -1567,8 +1595,6 @@
             let result = null;
 
             try {
-                const payload = buildSubmissionPayload();
-
                 if (state.currentRound === 2) {
                     result = await rpcSubmitRound2({
                         p_attempt_id: state.attemptId,
@@ -1589,7 +1615,12 @@
                 logDebug('submit result', result);
             } catch (err) {
                 console.error(err);
-                alert(`제출 중 오류가 발생했습니다.\n${err?.message || ''}`);
+                const code = err?.message;
+                if (code === 'ATTEMPT_OBJECTIVE_COUNT_MISMATCH' || code === 'SUBJECTIVE_ITEM_IN_PAYLOAD') {
+                    alert('시험지 문항 구성을 확인해야 합니다. 선생님께 문의해 주세요.');
+                } else {
+                    alert(`제출 중 오류가 발생했습니다.\n${code || ''}`);
+                }
             } finally {
                 state.submitting = false;
             }

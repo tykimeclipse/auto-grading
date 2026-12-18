@@ -1,8 +1,8 @@
 -- ============================================================================
 -- audit_answer_item_sections_stage8_final_regression.sql
 --
--- 답안 입력폼 문항 섹션 기능의 최종 배포 상태를 한 번에 점검한다.
--- 1~7단계의 핵심 계약을 다시 확인하고 최종 release_ready를 반환한다.
+-- 답안 입력폼 문항 섹션과 혼합 시험지의 최종 배포 상태를 점검한다.
+-- 핵심 계약과 데이터 정합성을 확인하고 최종 release_ready를 반환한다.
 -- SELECT만 수행하며 데이터와 스키마를 변경하지 않는다.
 --
 -- 최종 통과 조건:
@@ -23,7 +23,8 @@ with planned_columns as (
     ('display_item_no', 'integer', false),
     ('section_order', 'integer', false),
     ('section_title', 'text', true),
-    ('display_order', 'integer', false)
+    ('display_order', 'integer', false),
+    ('item_type', 'text', false)
   ) as x(column_name, expected_data_type, expected_nullable)
 ),
 column_inventory as (
@@ -56,7 +57,9 @@ planned_constraints as (
     ('chk_test_items_section_order'),
     ('chk_test_items_section_title'),
     ('chk_test_items_untitled_section_order'),
-    ('chk_test_items_display_order')
+    ('chk_test_items_display_order'),
+    ('chk_test_items_item_type'),
+    ('chk_test_items_item_type_answer_key')
   ) as x(constraint_name)
 ),
 constraint_inventory as (
@@ -74,7 +77,9 @@ planned_triggers as (
   select trigger_name
   from (values
     ('trg_test_items_prepare_display_metadata'::text),
-    ('trg_test_items_protect_identity')
+    ('trg_test_items_protect_identity'),
+    ('trg_test_items_protect_attempt_composition'),
+    ('trg_test_items_normalize_answer_key')
   ) as x(trigger_name)
 ),
 trigger_inventory as (
@@ -118,6 +123,7 @@ target_functions as (
       'start_attempt',
       'submit_round1',
       'submit_round2',
+      '_student_achievement_history_core',
       'teacher_get_attempt_wrong_answers'
     )
 ),
@@ -130,6 +136,7 @@ function_counts as (
     ('start_attempt'),
     ('submit_round1'),
     ('submit_round2'),
+    ('_student_achievement_history_core'),
     ('teacher_get_attempt_wrong_answers')
   ) as x(function_name)
   left join target_functions f on f.function_name = x.function_name
@@ -174,7 +181,8 @@ test_set_item_counts as (
     ts.id as test_set_id,
     ts.source_type,
     ts.total_items as stored_total_items,
-    count(ti.id)::integer as actual_item_count
+    count(ti.id)::integer as actual_item_count,
+    (count(ti.id) filter (where ti.item_type = 'objective'))::integer as objective_item_count
   from auto_grading.test_sets ts
   left join auto_grading.test_items ti on ti.test_set_id = ts.id
   group by ts.id, ts.source_type, ts.total_items
@@ -194,9 +202,13 @@ active_attempts as (
     a.status,
     a.current_round,
     a.total_items as attempt_total_items,
-    ts.total_items as test_set_total_items
+    counts.source_type,
+    case
+      when counts.source_type = 'manual' then counts.stored_total_items
+      else counts.objective_item_count
+    end as expected_attempt_total_items
   from auto_grading.attempts a
-  join auto_grading.test_sets ts on ts.id = a.test_set_id
+  join test_set_item_counts counts on counts.test_set_id = a.test_set_id
   where a.status in ('in_progress', 'awaiting_retry')
 ),
 storage_metrics as (
@@ -277,6 +289,12 @@ storage_metrics as (
       join auto_grading.test_items ti on ti.id = r.test_item_id
       where ti.test_set_id is distinct from a.test_set_id
     ) as response_test_set_mismatch_count,
+    (
+      select count(*)
+      from auto_grading.responses r
+      join auto_grading.test_items ti on ti.id = r.test_item_id
+      where ti.item_type = 'subjective'
+    ) as subjective_response_count,
     (select count(*) from duplicate_response_keys)
       as duplicate_response_key_count,
     (
@@ -317,7 +335,8 @@ active_metrics as (
   select
     count(*) as active_attempt_count,
     count(*) filter (
-      where attempt_total_items is distinct from test_set_total_items
+      where attempt_total_items is distinct from expected_attempt_total_items
+         or (source_type is distinct from 'manual' and expected_attempt_total_items = 0)
     ) as active_attempt_total_items_mismatch_count,
     count(*) filter (where assignment_id is null)
       as active_attempt_missing_assignment_count,
@@ -332,16 +351,12 @@ active_metrics as (
 contract_status as (
   select
     coalesce((select bool_and(contract_matches) from column_inventory), false)
-      and (
-        select count(*)
-        from constraint_inventory
-        where constraint_exists and convalidated
-      ) = 8
-      and (
-        select count(*)
-        from trigger_inventory
-        where trigger_exists and enabled <> 'D'
-      ) = 2
+      and coalesce((
+        select bool_and(constraint_exists and convalidated) from constraint_inventory
+      ), false)
+      and coalesce((
+        select bool_and(trigger_exists and enabled <> 'D') from trigger_inventory
+      ), false)
       as schema_contract_passed,
     coalesce((
       select bool_and(
@@ -351,6 +366,9 @@ contract_status as (
         and f.prosrc ~ '''section_title'''
         and f.prosrc ~ '''display_order'''
         and f.prosrc ~ 'P_ITEMS_DISPLAY_METADATA_INVALID'
+        and f.prosrc ~* 'is_subjective_answer_key\s*\('
+        and f.prosrc ~ '\mitem_type\M'
+        and f.prosrc ~ 'P_ITEMS_NO_OBJECTIVE'
         and not (f.prosrc ~ 'SECTION_FIRST_DISPLAY_ITEM_NO_INVALID')
         and not f.public_can_execute
         and not f.anon_can_execute
@@ -367,6 +385,8 @@ contract_status as (
         and f.prosrc ~ '''section_order'''
         and f.prosrc ~ '''section_title'''
         and f.prosrc ~ '''display_order'''
+        and f.prosrc ~ '''item_type'''
+        and f.prosrc ~ 'NO_OBJECTIVE_ITEMS'
         and f.prosrc ~* 'order\s+by\s+ti\.display_order\s*,\s*ti\.item_no'
         and f.anon_can_execute
       )
@@ -378,13 +398,32 @@ contract_status as (
         and bool_and(
           f.security_definer
           and f.prosrc ~* 'ti\.item_no\s*=\s*p\.item_no'
-          and not (f.prosrc ~ 'display_item_no|section_order|section_title|display_order')
+          and f.prosrc ~* 'v_attempt\.total_items'
+          and f.prosrc ~ 'ATTEMPT_OBJECTIVE_COUNT_MISMATCH'
+          and f.prosrc ~ 'SUBJECTIVE_ITEM_IN_PAYLOAD'
+          -- display_order는 재풀이·잔여 오답 목록의 반환 순서에만 허용한다.
+          and regexp_replace(
+            f.prosrc, 'order\s+by\s+ti\.display_order\s*,\s*ti\.item_no', '', 'gi'
+          ) !~ 'display_item_no|section_order|section_title|display_order'
           and f.prosrc ~* 'on\s+conflict\s*\(\s*attempt_id\s*,\s*test_item_id\s*,\s*round_no\s*\)'
           and f.anon_can_execute
         )
       from target_functions f
       where f.function_name in ('submit_round1', 'submit_round2')
     ), false) as grading_contract_passed,
+    coalesce((
+      select bool_and(
+        f.security_definer
+        and f.prosrc ~* 'nullif\s*\(\s*la\.attempt_total_items\s*,\s*0\s*\)'
+        and f.prosrc ~ '\mobjective_count\M'
+        and f.prosrc ~* 'at time zone ''Asia/Seoul'''
+        and not f.public_can_execute
+        and not f.anon_can_execute
+        and not f.authenticated_can_execute
+      )
+      from target_functions f
+      where f.function_name = '_student_achievement_history_core'
+    ), false) as history_contract_passed,
     coalesce((
       select bool_and(
         f.security_definer
@@ -423,6 +462,7 @@ release_status as (
       and s.response_without_attempt_count = 0
       and s.response_without_test_item_count = 0
       and s.response_test_set_mismatch_count = 0
+      and s.subjective_response_count = 0
       and s.duplicate_response_key_count = 0
       and s.invalid_grading_round_count = 0
       and s.incorrect_response_selected_matches_correct_count = 0
@@ -447,6 +487,7 @@ final_status as (
       and r.create_rpc_contract_passed
       and r.start_attempt_contract_passed
       and r.grading_contract_passed
+      and r.history_contract_passed
       and r.teacher_wrong_answer_contract_passed
       and r.expected_function_counts_passed
       and r.storage_integrity_passed
@@ -488,6 +529,8 @@ audit_rows as (
         (select start_attempt_contract_passed from final_status),
       'grading_contract_passed',
         (select grading_contract_passed from final_status),
+      'history_contract_passed',
+        (select history_contract_passed from final_status),
       'teacher_wrong_answer_contract_passed',
         (select teacher_wrong_answer_contract_passed from final_status),
       'functions', coalesce((
@@ -558,6 +601,7 @@ audit_rows as (
       'create_rpc_contract_passed', f.create_rpc_contract_passed,
       'start_attempt_contract_passed', f.start_attempt_contract_passed,
       'grading_contract_passed', f.grading_contract_passed,
+      'history_contract_passed', f.history_contract_passed,
       'teacher_wrong_answer_contract_passed',
         f.teacher_wrong_answer_contract_passed,
       'expected_function_counts_passed', f.expected_function_counts_passed,

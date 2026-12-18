@@ -413,6 +413,9 @@
                 CSV도 그대로 사용할 수 있습니다. 숫자만 입력한 제목은
                 문항번호로 인식되므로 제목에는 문자를 포함해 주세요.
               </div>
+              <div class="hint" style="margin-top: 8px">
+                주관식 문항은 answer_key 칸에 S 또는 s를 한 글자 입력해 주세요.
+              </div>
               <div style="margin-top: 14px">
                 <input id="csvFile" type="file" accept=".csv,text/csv" />
               </div>
@@ -471,6 +474,7 @@
             <div id="summaryCsvItem" class="summary-item">
               <div class="k">CSV 상태</div>
               <div id="summaryCsv" class="v">파일 미선택</div>
+              <div id="summarySubjectiveItems" class="hint" hidden></div>
             </div>
           </div>
           <div id="searchResultArea" style="display: none; margin-top: 14px">
@@ -545,6 +549,10 @@
           "문항 데이터 형식이 올바르지 않습니다. CSV를 다시 검증해 주세요.",
         P_ITEMS_REQUIRED_FIELDS_MISSING:
           "문항번호 또는 정답이 비어 있는 행이 있습니다.",
+        P_ITEMS_ANSWER_KEY_INVALID:
+          "객관식 정답은 숫자(복수정답은 | 또는 쉼표로 구분), 주관식은 S 또는 s로 입력해 주세요.",
+        P_ITEMS_NO_OBJECTIVE:
+          "자동채점용 문제지에는 객관식 문항이 1개 이상 필요합니다.",
         P_ITEMS_ITEM_NO_INVALID:
           "내부 문항번호가 올바른 양의 정수가 아닙니다.",
         P_ITEMS_DISPLAY_METADATA_INVALID:
@@ -983,12 +991,25 @@
           : "";
         $("summaryCsv").textContent = file
           ? `${file.name} (${formatCsvItemSummary(
-              state.csvRows.length,
+              state.csvRows,
               state.csvSectionCount,
               state.csvUsesSections,
               "검증 전",
             )}${warningSummary})`
           : "파일 미선택";
+        const subjectiveItems = state.csvRows
+          .filter((item) => item.item_type === "subjective")
+          .map((item) => {
+            const label = `${item.display_item_no}번`;
+            return item.section_title
+              ? `${item.section_title} - ${label}`
+              : label;
+          });
+        const subjectiveSummary = $("summarySubjectiveItems");
+        subjectiveSummary.hidden = !file || subjectiveItems.length === 0;
+        subjectiveSummary.textContent = subjectiveItems.length
+          ? `주관식 문항: ${subjectiveItems.join(", ")}`
+          : "";
       }
 
       function countCharacters(value) {
@@ -996,15 +1017,18 @@
       }
 
       function formatCsvItemSummary(
-        itemCount,
+        items,
         sectionCount,
         usesSections,
         emptyLabel = "0문항",
       ) {
-        if (!itemCount) return emptyLabel;
-        return usesSections
-          ? `${sectionCount}개 섹션, ${itemCount}문항`
-          : `${itemCount}문항`;
+        if (!items.length) return emptyLabel;
+        const subjectiveCount = items.filter(
+          (item) => item.item_type === "subjective",
+        ).length;
+        const objectiveCount = items.length - subjectiveCount;
+        const counts = `전체 ${items.length}문항 · 객관식 ${objectiveCount} · 주관식 ${subjectiveCount}`;
+        return usesSections ? `${sectionCount}개 섹션, ${counts}` : counts;
       }
 
       // CSV_PARSE_HELPERS_START
@@ -1181,8 +1205,20 @@
                 `CSV 순서대로 ${displayItemNo}번이 표시됩니다.`,
             );
           }
+          const isSubjective = /^[Ss]$/.test(row.answer_key);
           if (!row.answer_key) {
             errors.push(`${lineNo}행: answer_key가 비어 있습니다.`);
+          } else if (
+            !isSubjective &&
+            !row.answer_key.split(/[|,]/).every((part) => {
+              const digits = part.replace(/^ +| +$/g, "");
+              return isDigits(digits) && Number(digits) <= 2147483647;
+            })
+          ) {
+            errors.push(
+              `${lineNo}행: 객관식 정답은 숫자(복수정답은 | 또는 쉼표로 구분), 주관식은 S 또는 s를 입력해 주세요.` +
+                (row.answer_key === "ㄴ" ? " 한/영 전환을 확인해 주세요." : ""),
+            );
           }
           if (row.choice_count && !isDigits(row.choice_count)) {
             errors.push(`${lineNo}행: choice_count는 숫자만 입력해야 합니다.`);
@@ -1208,6 +1244,7 @@
             section_title: hasSections ? currentSectionTitle : null,
             display_order: internalItemNo,
             answer_key: row.answer_key,
+            item_type: isSubjective ? "subjective" : "objective",
             choice_count: row.choice_count
               ? Number(row.choice_count)
               : null,
@@ -1221,6 +1258,9 @@
           errors.push(
             `마지막 섹션 "${currentSectionTitle}" 뒤에 문항이 없습니다.`,
           );
+        }
+        if (items.length && items.every((item) => item.item_type === "subjective")) {
+          errors.push("자동채점용 문제지에는 객관식 문항이 1개 이상 필요합니다.");
         }
         if (errors.length) {
           if (hasSections) {
@@ -1348,7 +1388,7 @@
           const parts = [
             "문제지 등록 완료",
             `문항 수: ${formatCsvItemSummary(
-              parsed.items.length,
+              parsed.items,
               parsed.sectionCount,
               parsed.hasSections,
             )}`,
@@ -1666,7 +1706,7 @@
             const parsed = await validateCsvOnly();
             setStatus(
               `CSV 검증 완료: ${formatCsvItemSummary(
-                parsed.items.length,
+                parsed.items,
                 parsed.sectionCount,
                 parsed.hasSections,
               )}${

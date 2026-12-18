@@ -7,6 +7,7 @@
 -- 문항 응답 계약:
 --   - item_no는 제출·채점에 사용하는 내부 불변 번호다.
 --   - display_item_no/section_order/section_title/display_order는 화면 전용이다.
+--   - item_type은 화면의 입력 가능 여부를 정하고, total_items는 채점 분모다.
 --   - 1차와 2차 모두 같은 표시 메타데이터를 반환한다.
 --   - 문항과 재풀이 번호는 display_order, item_no 순으로 정렬한다.
 -- ============================================================================
@@ -28,6 +29,7 @@ declare
   v_test_set             auto_grading.test_sets%rowtype;
   v_attempt              auto_grading.attempts%rowtype;
   v_next_attempt_no      integer;
+  v_objective_item_count integer;
   v_retry_item_nos       integer[] := '{}'::integer[];
   v_items_json           jsonb := '[]'::jsonb;
   v_message              text;
@@ -66,10 +68,12 @@ begin
     raise exception 'WRONG_STUDENT' using errcode = 'P0001';
   end if;
 
+  -- 문항 구성 변경의 FOR UPDATE와 충돌시켜 첫 응시와 직렬화한다.
   select ts.*
   into v_test_set
   from auto_grading.test_sets as ts
-  where ts.id = v_assignment.test_set_id;
+  where ts.id = v_assignment.test_set_id
+  for key share;
 
   if not found then
     raise exception 'TEST_SET_NOT_FOUND' using errcode = 'P0001';
@@ -126,6 +130,16 @@ begin
         using errcode = 'P0001';
     end if;
 
+    select count(*)
+    into v_objective_item_count
+    from auto_grading.test_items as ti
+    where ti.test_set_id = v_test_set.id
+      and ti.item_type = 'objective';
+
+    if v_objective_item_count = 0 then
+      raise exception 'NO_OBJECTIVE_ITEMS' using errcode = 'P0001';
+    end if;
+
     v_next_attempt_no := 1;
 
     begin
@@ -146,7 +160,7 @@ begin
         v_assignment.course_id,
         v_assignment.student_id,
         v_assignment.test_set_id,
-        v_test_set.total_items,
+        v_objective_item_count,
         v_next_attempt_no,
         'in_progress',
         1,
@@ -207,6 +221,7 @@ begin
           'section_order', ti.section_order,
           'section_title', ti.section_title,
           'display_order', ti.display_order,
+          'item_type', ti.item_type,
           'choice_count', ti.choice_count,
           'allows_multiple',
             position('|' in coalesce(ti.answer_key_normalized, '')) > 0,
@@ -239,6 +254,7 @@ begin
           'section_order', ti.section_order,
           'section_title', ti.section_title,
           'display_order', ti.display_order,
+          'item_type', ti.item_type,
           'choice_count', ti.choice_count,
           'allows_multiple',
             position('|' in coalesce(ti.answer_key_normalized, '')) > 0,
@@ -275,7 +291,7 @@ begin
     'final_score_percent', coalesce(v_attempt.final_score_percent, 0),
     'message', v_message,
     'should_lock', v_should_lock,
-    'total_items', coalesce(v_attempt.total_items, v_test_set.total_items),
+    'total_items', v_attempt.total_items,
     'retry_item_nos', to_jsonb(v_retry_item_nos),
     'items', v_items_json
   );
