@@ -47,12 +47,13 @@ grant execute on function auto_grading.teacher_list_students_for_management()
   to authenticated, service_role;
 grant execute on function auto_grading.teacher_get_student_detail(uuid)
   to authenticated, service_role;
-grant execute on function auto_grading.teacher_update_student_metadata(uuid, text, text, text, text, text, text)
-  to authenticated, service_role;
-grant execute on function auto_grading.teacher_set_student_active_state(uuid, boolean)
-  to authenticated, service_role;
-grant execute on function auto_grading.teacher_delete_student_safely(uuid)
-  to authenticated, service_role;
+-- 학년 변경 전환 후의 쓰기 함수는 관리자 세션만 허용한다.
+revoke execute on function auto_grading.teacher_update_student_metadata(uuid,text,text,text,text,text,text,text),
+  auto_grading.teacher_set_student_active_state(uuid,boolean),
+  auto_grading.teacher_delete_student_safely(uuid) from service_role;
+grant execute on function auto_grading.teacher_update_student_metadata(uuid,text,text,text,text,text,text,text),
+  auto_grading.teacher_set_student_active_state(uuid,boolean),
+  auto_grading.teacher_delete_student_safely(uuid) to authenticated;
 
 -- teacher_finalize_attempt
 grant execute on function auto_grading.teacher_finalize_attempt(uuid, uuid)

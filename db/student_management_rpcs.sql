@@ -1,6 +1,16 @@
 -- ================================================================
 -- student_management_rpcs.sql
--- 학생 종합 관리 페이지용 RPC 모음
+-- 학년 이력 도입 전 설치본. 이력 도입 후 쓰기 정본은 student_grade_stage2_rpcs.sql,
+-- 조회 정본은 course_enrollment_achievement_stage5_student_course_management.sql이다.
+-- 아래 구버전 전체 저장·삭제 함수와 조회 함수를 운영에 다시 설치하지 않는다.
+begin;
+do $$
+begin
+  if to_regclass('auto_grading.student_grade_history') is not null then
+    raise exception 'LEGACY_STUDENT_RPCS_DISABLED';
+  end if;
+end;
+$$;
 --
 -- 1. teacher_list_students_for_management  : 학생 목록 + 수강강좌명 일괄 조회
 -- 2. teacher_get_student_detail            : 학생 상세 정보 + 수강이력
@@ -377,3 +387,4 @@ grant execute on function auto_grading.teacher_delete_student_safely(uuid)
 
 comment on function auto_grading.teacher_delete_student_safely(uuid)
   is '완전 퇴원/오등록 삭제용. attempts·student_courses·public_links 데이터 존재 시 삭제 차단. 연결 데이터 없을 때만 삭제.';
+commit;

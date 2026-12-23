@@ -435,6 +435,18 @@
       font-weight: 700;
     }
     .btn-addr-search:hover { background: #bfdbfe; }
+    #gradeDialog { width: min(420px, 92vw); color: var(--text); border: 0; border-radius: 18px; padding: 24px; }
+    #gradeDialog::backdrop { background: rgba(15,23,42,.42); }
+    #gradeForm { display: grid; gap: 15px; }
+    #gradeForm h2 { margin: 0; font-size: 20px; }
+    #gradeStudent { color: var(--primary-dark); overflow-wrap: anywhere; }
+    #gradeError { color: var(--danger); font-size: 14px; }
+    #gradeHistory { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+    #gradeHistory summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+    #gradeHistoryBody { line-height: 1.7; overflow-wrap: anywhere; }
+    #gradeHistoryBody p { margin: 8px 0; }
+    #studentDetail.loading > :not(#detailStatus) { display: none; }
+    #clearGradeFilter { margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -442,7 +454,7 @@
     <header class="header">
       <div>
         <h1>학생 종합 관리</h1>
-        <p>학생 검색, 메타정보 수정, 활성/휴원 관리, 성취도 확인을 한 화면에서 처리합니다.</p>
+        <p>학생을 선택해 기본정보와 학년을 변경하고 수강 이력과 성취도를 확인하세요.</p>
       </div>
       <div class="badge" id="connectionBadge">연결 중...</div>
     </header>
@@ -465,16 +477,8 @@
             <input id="searchCode" type="text" placeholder="예: 101" inputmode="numeric" />
           </div>
           <div class="field">
-            <label for="gradeFilter">학년</label>
-            <select id="gradeFilter">
-              <option value="">전체</option>
-              <option value="M1">중1</option>
-              <option value="M2">중2</option>
-              <option value="M3">중3</option>
-              <option value="H1">고1</option>
-              <option value="H2">고2</option>
-              <option value="H3">고3</option>
-            </select>
+            <label for="gradeFilter">현재 학년</label>
+            <select id="gradeFilter"><option value="">전체</option></select>
           </div>
           <div class="field">
             <label for="courseFilter">강좌명</label>
@@ -496,7 +500,8 @@
           <button id="refreshBtn" class="btn-soft" type="button">목록 새로고침</button>
           <button id="clearSearchBtn" class="btn-ghost" type="button">검색 초기화</button>
         </div>
-        <div id="listStatus" class="status-box"></div>
+        <div id="listStatus" class="status-box" role="status"></div>
+        <button id="clearGradeFilter" type="button" class="btn-soft btn-small" hidden>학년 필터 해제</button>
         <div class="list-wrap mobile-scroll">
           <table class="student-table">
             <thead>
@@ -505,7 +510,7 @@
                 <th>등록일</th>
                 <th>코드</th>
                 <th>이름</th>
-                <th>학년</th>
+                <th>현재 학년</th>
                 <th>수강 강좌</th>
                 <th>학생 상태</th>
               </tr>
@@ -516,7 +521,7 @@
         <div class="danger-zone" aria-label="학생 완전 삭제">
           <div>
             <strong>위험 작업: 학생 완전 삭제</strong>
-            <p>휴원이나 수강 종료와 다릅니다. 시험·수강 이력이 없는 학생만 삭제할 수 있으며, 삭제된 기본정보는 복구할 수 없습니다.</p>
+            <p>휴원이나 수강 종료와 다릅니다. 시험·과제·수강·공개 링크·학년 이력이 없는 학생만 삭제할 수 있으며, 삭제된 기본정보는 복구할 수 없습니다.</p>
           </div>
           <button id="deleteBtn" class="btn-danger" type="button">선택 학생 완전 삭제</button>
         </div>
@@ -536,7 +541,8 @@
               <div id="detailSub" class="detail-sub">-</div>
             </div>
             <div class="detail-actions">
-              <button id="editMetaBtn" class="btn-primary" type="button">수정</button>
+              <button id="changeGradeBtn" class="btn-soft" type="button" disabled>학년 변경</button>
+              <button id="editMetaBtn" class="btn-primary" type="button">기본정보 수정</button>
               <button id="saveMetaBtn" class="btn-primary" type="button" hidden>완료</button>
               <button id="cancelMetaBtn" class="btn-ghost" type="button" hidden>취소</button>
             </div>
@@ -546,11 +552,15 @@
           <section class="section">
             <div class="panel-title-row">
               <div>
-                <h3>학생 메타 정보</h3>
-                <p class="note">성취도 정보는 수정 대상에서 제외하고, 학생 기본 정보만 수정합니다.</p>
+                <h3>학생 기본정보</h3>
+                <p class="note">진급하거나 학년을 정정할 때는 학년 변경을 선택하세요.</p>
               </div>
             </div>
             <div id="metaGrid" class="meta-grid"></div>
+            <details id="gradeHistory">
+              <summary>학년 변경 이력</summary>
+              <div id="gradeHistoryBody" class="note" aria-live="polite"></div>
+            </details>
           </section>
 
           <section class="section">
@@ -670,6 +680,34 @@
     </main>
   </div>
 
+  <dialog id="gradeDialog" aria-labelledby="gradeTitle">
+    <form id="gradeForm">
+      <h2 id="gradeTitle">학년 변경</h2>
+      <strong id="gradeStudent"></strong>
+      <div class="field">
+        <label for="gradeReason">변경 사유</label>
+        <select id="gradeReason">
+          <option value="promotion">진급</option>
+          <option value="correction">정정</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="newGrade">변경할 학년</label>
+        <select id="newGrade" required></select>
+      </div>
+      <div class="field">
+        <label for="gradeDate">적용일</label>
+        <input type="date" id="gradeDate" required />
+      </div>
+      <p class="note">저장 즉시 현재 학년이 바뀝니다. 적용일은 이력에만 남으며, 수강 강좌와 기존 시험 기록은 유지됩니다.</p>
+      <div id="gradeError" role="alert" hidden></div>
+      <div class="detail-actions">
+        <button id="cancelGrade" type="button">취소</button>
+        <button id="submitGrade" type="submit" class="btn-primary">변경 저장</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="admin-auth.js"></script>
@@ -678,7 +716,7 @@
 
     // ── 상수 ──────────────────────────────────────────────────────
     const GRADE_LABELS = { E1:'초1', E2:'초2', E3:'초3', E4:'초4', E5:'초5', E6:'초6', M1: '중1', M2: '중2', M3: '중3', H1: '고1', H2: '고2', H3: '고3' };
-    const GRADE_ORDER  = { E1:0, E2:1, E3:2, E4:3, E5:4, E6:5, M1: 6, M2: 7, M3: 8, H1: 9, H2: 10, H3: 11 };
+    const GRADE_ORDER = Object.fromEntries(Object.keys(GRADE_LABELS).map((code, i) => [code, i]));
 
     // ── 상태 ──────────────────────────────────────────────────────
     const state = {
@@ -702,6 +740,8 @@
       courses:    [],   // 연결 가능한 활성 강좌 목록
       courseLoadError: null,
       courseActionPending: false,
+      gradeHistory: null,
+      saving: false,
       editing:    false,
       draft:      null
     };
@@ -759,7 +799,23 @@
       }
     }
 
-    function gradeLabel(code) { return GRADE_LABELS[code] || code || '-'; }
+    function gradeLabel(code) { return Object.hasOwn(GRADE_LABELS, code) ? GRADE_LABELS[code] : (code || '-'); }
+
+    const GENDER_LABELS = { M: '남', F: '여', OTHER: '기타', UNKNOWN: '알 수 없음' };
+    function genderCode(value) {
+      return value === '남' ? 'M' : value === '여' ? 'F' : (value ?? '');
+    }
+
+    // 기존 값이 선택지에 없더라도 첫 항목으로 교체하지 않는다.
+    function genderOptions(original) {
+      const labels = GENDER_LABELS;
+      const options = Object.entries(labels);
+      options.unshift(['', '미입력']);
+      if (original && !Object.hasOwn(labels, original)) {
+        options.unshift([original, `기존 값 유지 (${original.trim() || '공백'})`]);
+      }
+      return options;
+    }
 
     function shortDate(iso) {
       if (!iso) return '-';
@@ -859,6 +915,7 @@
 
     // ── 상태 표시 ─────────────────────────────────────────────────
     function showStatus(msg, type = 'info') {
+      $('clearGradeFilter').hidden = true;
       const el = $('listStatus');
       el.className = `status-box ${type} show`;
       el.textContent = msg;
@@ -927,6 +984,7 @@
         badge.textContent = `연결됨 · ${state.students.length}명`;
         badge.className = 'badge ok';
         showStatus(`학생 ${state.students.length}명을 불러왔습니다.`, 'info');
+        return true;
       } catch (err) {
         showStatus(`목록 로드 실패: ${normalizeError(err)}`, 'error');
         const badge = $('connectionBadge');
@@ -963,6 +1021,7 @@
         }
       });
 
+      $('clearGradeFilter').hidden = true;
       state.filtered = arr;
       renderList();
     }
@@ -1007,7 +1066,12 @@
     }
 
     // ── 학생 선택 & 상세 로드 ─────────────────────────────────────
-    async function selectStudent(id) {
+    async function selectStudent(id, afterSave = false) {
+      if ((state.saving && !afterSave) || $('gradeDialog').open) return;
+      if (state.editing && !confirm('작성 중인 변경을 버리고 학생 정보를 불러올까요?')) return;
+      $('studentDetail').classList.add('loading');
+      $('gradeHistory').open = false;
+      state.gradeHistory = null;
       state.selectedId = id;
       state.editing    = false;
       state.draft      = null;
@@ -1034,7 +1098,10 @@
       showDetailStatus('상세 정보를 불러오는 중...', 'info');
 
       const listRow = state.students.find(s => s.id === id);
-      if (!listRow) return;
+      if (!listRow) {
+        showDetailStatus('목록을 새로고침하고 학생을 다시 선택해 주세요.', 'error');
+        return false;
+      }
 
       // 빠른 연속 클릭 시 이전 응답이 늦게 도착해 덮어쓰는 race condition 방지
       const requestId = Symbol();
@@ -1058,7 +1125,7 @@
         if (state.lastRequestId !== requestId) return;
 
         if (detailRes.error) throw detailRes.error;
-        if (detailRes.data?.ok === false) throw new Error(detailRes.data.error);
+        if (detailRes.data?.ok === false) throw new Error('학생을 조회할 수 없습니다. 접근 권한을 확인해 주세요.');
 
         // teacher_get_student_detail은 {ok, student:{...}, courses:[...]} 구조로 반환
         // 나머지 렌더 함수가 flat 객체(s.name, s.grade_level 등)를 기대하므로 병합
@@ -1066,6 +1133,13 @@
         state.detail = raw?.student
           ? { ...raw.student, courses: raw.courses ?? [] }
           : raw;
+        if (state.detail?.id !== id || !state.detail.updated_at) {
+          state.detail = null;
+          throw new Error('학생 상세 정보 또는 수정 시각이 누락되었습니다.');
+        }
+        Object.assign(listRow, { name: state.detail.name, grade_level: state.detail.grade_level,
+          is_active: state.detail.is_active, updated_at: state.detail.updated_at });
+        applyFilters();
         // 비활성 학생 등은 성취도 RPC가 실패할 수 있어 상세 정보는 유지하고 별도 안내한다.
         state.achievementCourses = courseRes.error
           ? []
@@ -1082,6 +1156,9 @@
 
         renderDetail();
         clearDetailStatus();
+        $('studentDetail').classList.remove('loading');
+        await loadGradeHistory(state.detail);
+        return state.lastRequestId === requestId;
       } catch (err) {
         if (state.lastRequestId !== requestId) return;
         showDetailStatus(`상세 로드 실패: ${normalizeError(err)}`, 'error');
@@ -1098,8 +1175,9 @@
         .filter(c => c.is_active && c.course_is_active !== false)
         .map(c => c.course_name)
         .join(', ') || '-';
-      $('detailSub').textContent = `${s.student_code} · ${gradeLabel(s.grade_level)} · ${activeCourses} · ${s.is_active ? '활성' : '휴원/비활성'}`;
+      $('detailSub').textContent = `${s.student_code} · 현재 학년 ${gradeLabel(s.grade_level)} · ${activeCourses} · ${s.is_active ? '활성' : '휴원/비활성'}`;
 
+      $('changeGradeBtn').hidden = state.editing;
       $('editMetaBtn').hidden   = state.editing;
       $('saveMetaBtn').hidden   = !state.editing;
       $('cancelMetaBtn').hidden = !state.editing;
@@ -1115,8 +1193,8 @@
       const fields = [
         { key: 'name',           label: '이름',            type: 'text' },
         { key: 'student_code',   label: '학생코드',        type: 'readonly' },
-        { key: 'gender',         label: '성별',            type: 'select', options: [['','미선택'],['남','남'],['여','여']] },
-        { key: 'grade_level',    label: '학년',            type: 'select', options: Object.entries(GRADE_LABELS) },
+        { key: 'gender',         label: '성별',            type: 'select', options: genderOptions(genderCode(s.gender)) },
+        { key: 'grade_level',    label: '현재 학년',       type: 'readonly' },
         { key: 'student_phone',  label: '학생 전화번호',   type: 'text', phone: true },
         { key: 'parent_phone',   label: '학부모 전화번호', type: 'text', phone: true },
         { key: 'address',        label: '주소',            type: 'address', full: true },
@@ -1124,11 +1202,12 @@
       ];
 
       $('metaGrid').innerHTML = fields.map(f => {
-        const val       = src[f.key] ?? '';
+        const val       = f.key === 'gender' ? genderCode(src.gender) : (src[f.key] ?? '');
         const fullClass = f.full ? ' meta-item--full' : '';
 
         if (!state.editing || f.type === 'readonly') {
-          const display = f.key === 'grade_level' ? gradeLabel(val) : (val || '-');
+          const display = f.key === 'grade_level' ? gradeLabel(val)
+            : f.key === 'gender' && Object.hasOwn(GENDER_LABELS, val) ? GENDER_LABELS[val] : (val || '-');
           return `<div class="meta-item${fullClass}"><div class="k">${escapeHtml(f.label)}</div><div class="v">${escapeHtml(display)}</div></div>`;
         }
 
@@ -1144,7 +1223,7 @@
 
         if (f.type === 'select') {
           const opts = f.options.map(([v, l]) =>
-            `<option value="${escapeHtml(v)}" ${val === v || (val === '' && v === '') ? 'selected' : ''}>${escapeHtml(l)}</option>`
+            `<option value="${escapeHtml(v).replaceAll('\r', '&#13;')}" ${val === v ? 'selected' : ''}>${escapeHtml(l)}</option>`
           ).join('');
           return `<div class="meta-item${fullClass}"><div class="k">${escapeHtml(f.label)}</div><select data-meta-key="${f.key}">${opts}</select></div>`;
         }
@@ -1156,6 +1235,8 @@
 
       document.querySelectorAll('#metaGrid [data-meta-key]').forEach(el => {
         const key     = el.dataset.metaKey;
+        // 입력 요소에서 줄바꿈 등이 정규화돼도 실제로 편집한 필드만 전송한다.
+        el.dataset.initial = el.value;
         const isPhone = key === 'student_phone' || key === 'parent_phone';
         el.addEventListener('input', () => {
           if (isPhone) el.value = formatPhone(el.value);
@@ -1382,9 +1463,10 @@
             return `<option value="${escapeHtml(c.course_id)}">${escapeHtml(c.course_name || c.course_id)}${escapeHtml(code)}</option>`;
           }).join('')
         : '<option value="">연결 가능한 활성 강좌가 없습니다</option>';
-      courseSelect.disabled = state.courseActionPending || !availableCourses.length;
-      $('courseTypeSelect').disabled = state.courseActionPending || !availableCourses.length;
-      attachButton.disabled = state.courseActionPending || !availableCourses.length;
+      const courseLocked = state.courseActionPending || state.editing;
+      courseSelect.disabled = courseLocked || !availableCourses.length;
+      $('courseTypeSelect').disabled = courseLocked || !availableCourses.length;
+      attachButton.disabled = courseLocked || !availableCourses.length;
       $('refreshCoursesBtn').disabled = state.courseActionPending;
 
       if (state.courseLoadError) {
@@ -1409,7 +1491,7 @@
             ? '<span class="course-state active">수강중</span>'
             : `<span class="course-state closed">종료${c.ended_at ? ` · ${shortDate(c.ended_at)}` : ''}</span>`}</td>
           <td>${c.is_active
-            ? `<button type="button" class="btn-ghost btn-small course-end-btn" data-course-id="${escapeHtml(c.course_id || '')}" data-course-name="${escapeHtml(c.course_name || '')}" ${state.courseActionPending ? 'disabled' : ''}>수강 종료</button>`
+            ? `<button type="button" class="btn-ghost btn-small course-end-btn" data-course-id="${escapeHtml(c.course_id || '')}" data-course-name="${escapeHtml(c.course_name || '')}" ${courseLocked ? 'disabled' : ''}>수강 종료</button>`
             : '<span style="color:#9ca3af">-</span>'}</td>
         </tr>`
       ).join('');
@@ -1426,7 +1508,7 @@
       const student = state.detail;
       const courseId = $('courseAttachSelect').value;
       const serviceType = $('courseTypeSelect').value;
-      if (!student || state.courseActionPending) return;
+      if (!student || state.courseActionPending || state.saving || state.editing) return;
       if (!courseId) {
         showDetailStatus('연결할 활성 강좌를 선택해 주세요.', 'error');
         return;
@@ -1473,7 +1555,7 @@
 
     async function deactivateCourseEnrollment(courseId, courseName) {
       const student = state.detail;
-      if (!student || !courseId || state.courseActionPending) return;
+      if (!student || !courseId || state.courseActionPending || state.saving || state.editing) return;
 
       const confirmed = confirm(
         `${student.student_code} ${student.name} 학생의 아래 수강을 종료할까요?\n\n`
@@ -1517,6 +1599,11 @@
 
     // ── 활성/휴원 토글 ────────────────────────────────────────────
     async function toggleActive(id, isActive) {
+      if (state.saving || state.editing || state.courseActionPending) {
+        applyFilters();
+        showStatus('편집이나 저장을 마친 뒤 상태를 변경해 주세요.', 'warn');
+        return;
+      }
       const student = state.students.find(s => s.id === id);
       if (!isActive) {
         const confirmed = confirm(
@@ -1531,6 +1618,7 @@
         }
       }
 
+      setSaving(true);
       try {
         const { data, error } = await state.supabase
           .schema('auto_grading')
@@ -1544,68 +1632,194 @@
         const name = student?.name || '학생';
         showStatus(`${name} 학생을 ${isActive ? '활성' : '휴원/비활성'} 상태로 변경했습니다.`, 'info');
 
-        if (state.selectedId === id && state.detail) {
-          state.detail.is_active = isActive;
-          renderDetail();
-        }
+        if (state.selectedId === id) await selectStudent(id, true);
       } catch (err) {
         showStatus(`상태 변경 실패: ${normalizeError(err)}`, 'error');
         applyFilters(); // 토글 원복
+      } finally {
+        setSaving(false);
       }
     }
 
-    // ── 메타정보 저장 ─────────────────────────────────────────────
+    // ── 학년 이력과 기본정보 저장 ───────────────────────────────────
+    const seoulDay = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit'
+    });
+    const seoulTime = new Intl.DateTimeFormat('ko-KR', {
+      timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short'
+    });
+    const gradeCodes = Object.keys(GRADE_LABELS);
+    function nextGrade(code) {
+      const index = gradeCodes.indexOf(code);
+      return index < 0 ? null : gradeCodes[index + 1] || null;
+    }
+
+    const saveMessages = {
+      STALE_STUDENT: '학생 정보가 변경되었습니다. 최신 정보를 불러온 뒤 다시 확인해 주세요.',
+      INVALID_GRADE: '초1부터 고3 중에서 선택해 주세요.',
+      INVALID_TRANSITION: '진급은 현재 학년의 다음 학년만 가능합니다.',
+      INVALID_EFFECTIVE_DATE: '등록일과 마지막 적용일 중 늦은 날부터 오늘까지 선택해 주세요.',
+      UNCHANGED_GRADE: '현재와 다른 학년을 선택해 주세요.',
+      INVALID_NAME: '학생 이름을 입력해 주세요.',
+      INVALID_GENDER: '성별을 다시 선택해 주세요.',
+      STUDENT_NOT_FOUND: '학생을 찾을 수 없습니다.',
+      FORBIDDEN: '관리자 권한이 필요합니다.'
+    };
+
+    async function loadGradeHistory(s) {
+      const body = $('gradeHistoryBody');
+      state.gradeHistory = null;
+      $('changeGradeBtn').disabled = true;
+      body.textContent = '변경 이력을 불러오는 중입니다.';
+      try {
+        const { data, error } = await state.supabase.schema('auto_grading')
+          .rpc('teacher_list_student_grade_history', { p_student_id: s.id });
+        if (s !== state.detail) return;
+        if (error || !data?.ok || !Array.isArray(data.items)) throw new Error();
+        body.replaceChildren();
+        if (!data.items.length) body.textContent = '기록된 학년 변경 없음';
+        for (const item of data.items) {
+          const line = document.createElement('p');
+          const reason = item.change_reason === 'promotion' ? '진급' : '정정';
+          line.textContent = `${gradeLabel(item.previous_grade_level)} → ${gradeLabel(item.new_grade_level)} · ${reason}`;
+          const when = document.createElement('small');
+          when.textContent = `적용일 ${item.effective_date} · 처리 ${seoulTime.format(new Date(item.changed_at))}`;
+          line.append(document.createElement('br'), when);
+          body.append(line);
+        }
+        state.gradeHistory = data.items;
+        $('changeGradeBtn').disabled = false;
+      } catch {
+        if (s !== state.detail) return;
+        body.textContent = '학년 이력을 불러오지 못했습니다. ';
+        const retry = document.createElement('button');
+        retry.className = 'btn-small';
+        retry.textContent = '다시 조회';
+        retry.onclick = () => loadGradeHistory(s);
+        body.append(retry);
+        $('gradeHistory').open = true;
+      }
+    }
+
+    function fillNewGrades() {
+      const current = state.detail.grade_level;
+      const choices = $('gradeReason').value === 'promotion'
+        ? [nextGrade(current)] : gradeCodes.filter(code => code !== current);
+      $('newGrade').replaceChildren();
+      if (choices.length > 1) $('newGrade').add(new Option('학년 선택', ''));
+      for (const code of choices) $('newGrade').add(new Option(gradeLabel(code), code));
+      $('gradeError').hidden = true;
+    }
+
+    function openGrade() {
+      const s = state.detail;
+      if (!s || !state.gradeHistory || state.editing || state.saving || state.courseActionPending) return;
+      $('gradeStudent').textContent = `${s.name} (${s.student_code}) · 현재 학년 ${gradeLabel(s.grade_level)}`;
+      const canPromote = Boolean(nextGrade(s.grade_level));
+      $('gradeReason').options[0].disabled = !canPromote;
+      $('gradeReason').value = canPromote ? 'promotion' : 'correction';
+      fillNewGrades();
+      const today = seoulDay.format(new Date());
+      const registered = seoulDay.format(new Date(s.created_at));
+      $('gradeDate').min = [registered, state.gradeHistory[0]?.effective_date || ''].sort().pop();
+      $('gradeDate').max = today;
+      $('gradeDate').value = today;
+      $('gradeDialog').showModal();
+    }
+
+    function setSaving(busy) {
+      state.saving = busy;
+      $('gradeForm').querySelectorAll('input,select,button').forEach(el => el.disabled = busy);
+      $('metaGrid').inert = busy;
+      $('saveMetaBtn').disabled = $('cancelMetaBtn').disabled = busy;
+      $('editMetaBtn').disabled = busy;
+    }
+
+    async function saveStudent(s, rpc, args) {
+      const isGrade = rpc === 'teacher_change_student_grade';
+      if (state.saving || state.detail !== s || state.courseActionPending) return;
+      setSaving(true);
+      let saved = false;
+      try {
+        const { data, error } = await state.supabase.schema('auto_grading').rpc(rpc, {
+          p_student_id: s.id, p_expected_updated_at: s.updated_at, ...args
+        });
+        if (error || !data) throw new Error('저장 결과를 확인할 수 없습니다. 재시도 전에 학생 정보를 다시 조회해 주세요.');
+        if (!data.ok) {
+          if (data.code === 'STALE_STUDENT' && confirm(saveMessages.STALE_STUDENT + '\n작성 중인 내용을 버리고 다시 조회할까요?')) {
+            $('gradeDialog').close();
+            state.editing = false;
+            await selectStudent(s.id, true);
+            return;
+          }
+          throw new Error(saveMessages[data.code] || '저장에 실패했습니다. 입력 내용을 확인해 주세요.');
+        }
+        saved = true;
+        $('gradeDialog').close();
+        state.editing = false;
+        state.draft = null;
+        const row = state.students.find(item => item.id === s.id);
+        if (row) Object.assign(row, isGrade ? { grade_level: data.grade_level } : args.p_changes);
+        applyFilters();
+        const listed = await loadStudents();
+        const loaded = await selectStudent(s.id, true);
+        if (!listed || !loaded || (isGrade && !state.gradeHistory)) {
+          showStatus('저장은 완료했지만 최신 정보 조회에 실패했습니다. 화면을 새로고침해 주세요.', 'warn');
+          return;
+        }
+        const excluded = isGrade && $('gradeFilter').value && $('gradeFilter').value !== data.grade_level;
+        const result = isGrade ? `${s.name} 학생의 현재 학년은 ${gradeLabel(data.grade_level)}입니다.`
+          : `${state.detail.name} 학생의 기본 정보를 저장했습니다.`;
+        showStatus(result + (excluded ? ' 현재 학년 필터에서 제외되었습니다.' : ''), 'info');
+        $('clearGradeFilter').hidden = !excluded;
+        if (isGrade) $('gradeHistory').open = true;
+      } catch (err) {
+        if (saved) {
+          showStatus('저장은 완료했습니다. 최신 정보를 보려면 새로고침해 주세요.', 'warn');
+        } else if (isGrade) {
+          $('gradeError').textContent = err.message;
+          $('gradeError').hidden = false;
+        } else {
+          showDetailStatus(err.message, 'error');
+        }
+      } finally {
+        setSaving(false);
+      }
+    }
+
+    async function saveGrade(event) {
+      event.preventDefault();
+      const s = state.detail;
+      if (!s || state.saving || !$('gradeDialog').open) return;
+      const grade = $('newGrade').value;
+      const effective = $('gradeDate').value;
+      if (!confirm(`${s.name} (${s.student_code}) · ${gradeLabel(s.grade_level)} → ${gradeLabel(grade)} · ${effective} 적용\n현재 학년을 변경할까요?`)) return;
+      await saveStudent(s, 'teacher_change_student_grade', {
+        p_new_grade_level: grade, p_change_reason: $('gradeReason').value, p_effective_date: effective
+      });
+    }
+
     async function saveMeta() {
       const s = state.detail;
-      if (!s || !state.draft) return;
-
-      // change 이벤트 동기화에 의존하지 않고 DOM에서 직접 읽어 신뢰성 확보
-      const form = {};
-      document.querySelectorAll('#metaGrid [data-meta-key]').forEach(el => {
-        form[el.dataset.metaKey] = el.value || null;
-      });
-
-      const btn = $('saveMetaBtn');
-      btn.disabled = true;
-
-      try {
-        const { data, error } = await state.supabase
-          .schema('auto_grading')
-          .rpc('teacher_update_student_metadata', {
-            p_student_id:    s.id,
-            p_name:          form.name?.trim()      || s.name,
-            p_gender:        form.gender            ?? null,
-            p_grade_level:   form.grade_level       ?? null,
-            p_student_phone:  form.student_phone     ?? null,
-            p_parent_phone:   form.parent_phone      ?? null,
-            p_address:        form.address           ?? null,
-            p_address_detail: form.address_detail    ?? null
-          });
-        if (error) throw error;
-        if (data?.ok === false) throw new Error(data.error || '저장 실패');
-
-        // 목록 캐시 업데이트
-        const listRow = state.students.find(r => r.id === s.id);
-        if (listRow) {
-          listRow.name        = form.name?.trim() || s.name;
-          listRow.grade_level = form.grade_level  || s.grade_level;
-        }
-        applyFilters();
-
-        state.editing = false;
-        state.draft   = null;
-        // 상세 다시 로드 (최신 DB 값 반영)
-        await selectStudent(s.id);
-        showStatus(`${data?.name || s.name} 학생 정보를 저장했습니다.`, 'info');
-      } catch (err) {
-        showDetailStatus(`저장 실패: ${normalizeError(err)}`, 'error');
-      } finally {
-        btn.disabled = false;  // 텍스트는 변경하지 않음: 성공 시 renderDetail()이 버튼을 숨김
+      if (!s || !state.editing || state.saving) return;
+      const changes = {};
+      for (const el of document.querySelectorAll('#metaGrid [data-meta-key]')) {
+        const key = el.dataset.metaKey;
+        if (el.value !== el.dataset.initial) changes[key] = el.value || null;
       }
+      if (!Object.keys(changes).length) {
+        showDetailStatus('변경한 항목이 없습니다.', 'info');
+        return;
+      }
+      await saveStudent(s, 'teacher_patch_student_profile', { p_changes: changes });
     }
 
     // ── 선택 삭제 ─────────────────────────────────────────────────
     async function deleteSelected() {
+      if (state.saving || state.editing) {
+        showStatus('학생 정보 편집을 마친 뒤 삭제해 주세요.', 'warn');
+        return;
+      }
       const ids = Array.from(document.querySelectorAll('.row-check:checked'))
         .map(el => el.dataset.id).filter(Boolean);
       if (!ids.length) { showStatus('삭제할 학생을 먼저 선택해 주세요.', 'error'); return; }
@@ -1618,7 +1832,7 @@
         `아래 학생을 완전히 삭제할까요?\n\n${names}\n\n`
         + '이 작업은 휴원이나 수강 종료가 아니며 되돌릴 수 없습니다.\n'
         + '학생 기본정보가 영구 삭제됩니다.\n'
-        + '시험·과제·수강 이력이 하나라도 있으면 안전을 위해 삭제가 차단됩니다.'
+        + '시험·과제·수강·공개 링크·학년 이력이 하나라도 있으면 안전을 위해 삭제가 차단됩니다.'
       )) return;
 
       showStatus(`${ids.length}명 삭제 처리 중...`, 'info');
@@ -1644,7 +1858,7 @@
           const st = state.students.find(s => s.id === r.id);
           const label = st ? `${st.student_code} ${st.name}` : r.id;
           const c = r.counts || {};
-          return `  ${label}: 시험 ${c.attempts || 0}건·수강이력 ${c.courses || 0}건`;
+          return `  ${label}: 응시 ${c.attempts || 0}건·과제 ${c.assignments || 0}건·수강 ${c.courses || 0}건·링크 ${c.public_links || 0}건·학년 이력 ${c.grade_history || 0}건`;
         }).join('\n');
         msg += `\n\n${blocked.length}명은 연결 데이터로 차단:\n${detail}`;
       }
@@ -1704,7 +1918,8 @@
     });
 
     $('editMetaBtn').addEventListener('click', () => {
-      if (!state.detail) return;
+      if (!state.detail || state.saving || state.courseActionPending || $('gradeDialog').open) return;
+      clearDetailStatus();
       state.editing = true;
       state.draft   = { ...state.detail };
       renderDetail();
@@ -1712,9 +1927,23 @@
     $('cancelMetaBtn').addEventListener('click', () => {
       state.editing = false;
       state.draft   = null;
+      clearDetailStatus();
       renderDetail();
     });
     $('saveMetaBtn').addEventListener('click', saveMeta);
+    for (const code of gradeCodes) $('gradeFilter').add(new Option(gradeLabel(code), code));
+    $('clearGradeFilter').addEventListener('click', () => {
+      $('gradeFilter').value = '';
+      applyFilters();
+      showStatus('학년 필터를 해제했습니다.');
+    });
+    $('changeGradeBtn').addEventListener('click', openGrade);
+    $('gradeReason').addEventListener('change', fillNewGrades);
+    $('gradeForm').addEventListener('submit', saveGrade);
+    $('cancelGrade').addEventListener('click', () => $('gradeDialog').close());
+    $('gradeDialog').addEventListener('cancel', event => {
+      if (state.saving) event.preventDefault();
+    });
     $('achievementScopeSelect').addEventListener('change', loadAchievementScope);
     $('historyViewBtn').addEventListener('click', () => setAchievementView('history'));
     $('majorUnitViewBtn').addEventListener('click', () => setAchievementView('major-unit'));

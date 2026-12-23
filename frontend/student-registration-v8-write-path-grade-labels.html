@@ -507,6 +507,7 @@
 
       const names = state.filtered.filter(s => ids.includes(s.id)).map(s => `${s.student_code} ${s.name}`);
       const confirmed = window.confirm(`선택한 학생 ${ids.length}명을 삭제할까요?
+응시·과제·수강·공개 링크·학년 이력이 있는 학생은 삭제할 수 없습니다.
 
 ${names.join('\n')}`);
       if (!confirmed) return;

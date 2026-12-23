@@ -21,16 +21,16 @@ revoke execute
   from anon;
 
 revoke execute
-  on function auto_grading.teacher_update_student_metadata(uuid, text, text, text, text, text, text)
-  from anon;
+  on function auto_grading.teacher_update_student_metadata(uuid, text, text, text, text, text, text, text)
+  from public, anon, service_role;
 
 revoke execute
   on function auto_grading.teacher_set_student_active_state(uuid, boolean)
-  from anon;
+  from public, anon, service_role;
 
 revoke execute
   on function auto_grading.teacher_delete_student_safely(uuid)
-  from anon;
+  from public, anon, service_role;
 
 -- ── teacher_finalize_attempt ──────────────────────────────────
 revoke execute

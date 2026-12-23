@@ -790,7 +790,7 @@
           pageState.courses = courses;
 
           studentNameEl.textContent = studentInfo.name || "이름 없음";
-          studentMetaEl.textContent = `학생코드 ${studentInfo.student_code || "-"} · ${formatGradeLevel(studentInfo.grade_level)}`;
+          studentMetaEl.textContent = `학생코드 ${studentInfo.student_code || "-"} · 현재 학년 ${formatGradeLevel(studentInfo.grade_level)}`;
           renderScopeOptions(courses);
           achievementScopeEl.value = defaultCourse
             ? `course:${defaultCourse.course_id}`

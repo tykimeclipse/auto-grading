@@ -73,6 +73,10 @@ function registerStudentsToSupabase() {
                 throw new Error('name 값이 비어 있습니다.');
             }
 
+            if (!/^(E[1-6]|[MH][1-3])$/.test(payload.p_grade_level || '')) {
+                throw new Error('학년 코드(grade_level)는 E1~E6, M1~M3, H1~H3 중 하나로 입력해 주세요.');
+            }
+
             const result = callSupabaseCreateStudent(payload);
 
             sheet.getRange(sheetRow, colIndex.status + 1).setValue('DONE');
