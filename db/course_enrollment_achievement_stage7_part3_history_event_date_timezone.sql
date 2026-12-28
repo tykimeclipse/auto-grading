@@ -11,6 +11,10 @@
 -- 배포 후 실행:
 --   1. audit_course_enrollment_achievement_stage7_part3_history_event_date_timezone.sql
 --   2. audit_course_enrollment_achievement_stage6_part2b_postcutover.sql
+--
+-- 재실행 규칙: 이 파일을 다시 실행하면
+--   course_enrollment_achievement_stage7_part5_history_order_by_assigned_at.sql도
+--   다시 실행한다. 생략하면 시험 기록의 발행일순 정렬이 되돌아간다.
 -- ============================================================================
 
 begin;
