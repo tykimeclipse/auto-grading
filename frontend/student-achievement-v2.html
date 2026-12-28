@@ -4,7 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>학생 성취도</title>
-    <link rel="stylesheet" href="major-unit-achievement.css" />
     <style>
       * {
         box-sizing: border-box;
@@ -90,12 +89,11 @@
       .scope-field select:disabled { opacity: 0.65; }
       .scope-status {
         flex: 1;
-        color: #6b7280;
+        color: #b91c1c;
         font-size: 13px;
         line-height: 1.5;
         text-align: right;
       }
-      .scope-status.error { color: #b91c1c; }
       .cards {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -131,42 +129,77 @@
         box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
         overflow: hidden;
       }
-      .table-header {
-        padding: 16px;
-        border-bottom: 1px solid #e5e7eb;
-        font-size: 18px;
-        font-weight: 700;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-      }
-      .table-wrap {
-        overflow-x: auto;
-      }
-      table {
+      /* 점수 3열은 폭을 고정하고 시험명이 남는 폭을 모두 쓴다. */
+      .history-table {
         width: 100%;
         border-collapse: collapse;
-        min-width: 900px;
+        table-layout: fixed;
       }
-      thead {
+      .history-table thead {
         background: #f9fafb;
       }
-      th,
-      td {
-        padding: 12px 14px;
+      .history-table th,
+      .history-table td {
+        padding: 10px 2px;
         border-bottom: 1px solid #e5e7eb;
         text-align: center;
         font-size: 14px;
-        white-space: nowrap;
       }
-      th {
+      .history-table tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      .history-table th {
         font-weight: 700;
         color: #374151;
       }
-      td.title-cell {
+      .history-table .score-col {
+        width: 110px;
+      }
+      .history-table td.title-cell {
         text-align: left;
-        min-width: 220px;
+        padding-left: 12px;
+        padding-right: 8px;
+      }
+      .title-toggle {
+        display: block;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        line-height: 1.4;
+        text-align: left;
+        cursor: pointer;
+      }
+      .title-text {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        word-break: break-all;
+      }
+      .title-toggle[aria-expanded="true"] .title-text {
+        display: block;
+      }
+      .score-main {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 5px;
+        font-size: 16px;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+      .score-main.is-perfect { background: #dcfce7; color: #166534; }
+      .score-main.is-good { background: #ffedd5; color: #9a3412; }
+      .score-main.is-watch { background: #fef9c3; color: #854d0e; }
+      .score-main.is-risk { background: #fee2e2; color: #b91c1c; }
+      .score-count {
+        display: block;
+        margin-top: 4px;
+        color: #6b7280;
+        font-size: 12px;
+        line-height: 1.2;
       }
       .empty-box,
       .error-box,
@@ -187,7 +220,7 @@
       }
       .manual-badge {
         display: inline-block;
-        margin-left: 6px;
+        margin-top: 4px;
         padding: 1px 7px;
         border-radius: 999px;
         font-size: 11px;
@@ -207,6 +240,8 @@
         }
         .scope-field { max-width: none; }
         .scope-status { text-align: left; }
+        .history-table .score-col { width: 64px; }
+        .history-table td { font-size: 13px; }
         .student-name {
           font-size: 20px;
         }
@@ -238,7 +273,7 @@
               <option value="all">전체 누적</option>
             </select>
           </div>
-          <div id="scopeStatus" class="scope-status">성취도 범위를 불러오는 중입니다.</div>
+          <div id="scopeStatus" class="scope-status" role="alert" hidden></div>
         </div>
 
         <div class="cards">
@@ -261,56 +296,21 @@
         </div>
 
         <div class="table-box">
-          <div class="table-header">
-            <span>성취도 상세</span>
-            <div class="achievement-view-switch" aria-label="성취도 상세 보기 방식">
-              <button id="historyViewBtn" class="is-active" type="button"
-                aria-pressed="true" aria-controls="historyView">시험 기록</button>
-              <button id="majorUnitViewBtn" type="button"
-                aria-pressed="false" aria-controls="majorUnitView">단원별 성취도</button>
-            </div>
-          </div>
-          <div id="historyView" class="table-wrap achievement-history-view">
-            <table>
-              <thead>
-                <tr>
-                  <th>응시일</th>
-                  <th>시험명</th>
-                  <th>문항수</th>
-                  <th>1차 성취도</th>
-                  <th>2차 성취도</th>
-                  <th>최종 성취도</th>
-                </tr>
-              </thead>
-              <tbody id="historyBody"></tbody>
-            </table>
-          </div>
-          <div id="majorUnitView" class="major-unit-view" hidden>
-            <div id="majorUnitSummary" class="major-unit-summary" aria-live="polite">
-              <strong>대단원별 누적 성취도</strong>
-              <span>단원별 성취도를 불러오려면 위 버튼을 눌러 주세요.</span>
-            </div>
-            <div class="major-unit-table-wrap">
-              <table class="major-unit-table">
-                <thead>
-                  <tr>
-                    <th>단원</th>
-                    <th>완료 평가</th>
-                    <th>1차</th>
-                    <th>2차 반영</th>
-                    <th>최종</th>
-                    <th title="반복 평가의 최근 점수와 직전 평가 대비 변화">학습 유지</th>
-                  </tr>
-                </thead>
-                <tbody id="majorUnitBody"></tbody>
-              </table>
-            </div>
-          </div>
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>시험명</th>
+                <th class="score-col">1차</th>
+                <th class="score-col">2차</th>
+                <th class="score-col">최종</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody"></tbody>
+          </table>
         </div>
       </div>
     </div>
 
-    <script src="major-unit-achievement-ui.js?v=2"></script>
     <script type="module">
       import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
 
@@ -331,73 +331,12 @@
       const historyBody = document.getElementById("historyBody");
       const achievementScopeEl = document.getElementById("achievementScope");
       const scopeStatusEl = document.getElementById("scopeStatus");
-      const historyViewEl = document.getElementById("historyView");
-      const majorUnitViewEl = document.getElementById("majorUnitView");
-      const historyViewBtn = document.getElementById("historyViewBtn");
-      const majorUnitViewBtn = document.getElementById("majorUnitViewBtn");
-      const majorUnitSummaryEl = document.getElementById("majorUnitSummary");
-      const majorUnitBody = document.getElementById("majorUnitBody");
 
       const pageState = {
         token: "",
         courses: [],
         scopeRequestId: 0,
-        unitRequestId: 0,
-        detailView: "history",
-        majorUnitPayload: null,
-        majorUnitRows: [],
-        expandedUnitKeys: new Set(),
       };
-
-      let majorUnitController = null;
-      try {
-        majorUnitController = window.MajorUnitAchievementUI?.createController?.({
-          state: pageState,
-          viewStateKey: "detailView",
-          elements: {
-            historyView: historyViewEl,
-            majorUnitView: majorUnitViewEl,
-            historyButton: historyViewBtn,
-            majorUnitButton: majorUnitViewBtn,
-            summary: majorUnitSummaryEl,
-            body: majorUnitBody,
-          },
-          manualBadgeLabel: "단일 평가",
-          formatError: normalizeErrorMessage,
-        }) || null;
-      } catch (error) {
-        console.error("대단원별 성취도 컨트롤러 초기화 실패:", error);
-      }
-
-      function syncAchievementView() {
-        if (majorUnitController) {
-          majorUnitController.sync();
-          return;
-        }
-        const showUnits = pageState.detailView === "major-unit";
-        historyViewEl.hidden = showUnits;
-        majorUnitViewEl.hidden = !showUnits;
-        historyViewBtn.classList.toggle("is-active", !showUnits);
-        majorUnitViewBtn.classList.toggle("is-active", showUnits);
-        historyViewBtn.setAttribute("aria-pressed", String(!showUnits));
-        majorUnitViewBtn.setAttribute("aria-pressed", String(showUnits));
-      }
-
-      async function setAchievementView(view) {
-        if (majorUnitController) {
-          await majorUnitController.setView(view, loadMajorUnitAchievement);
-          return;
-        }
-        pageState.detailView = view === "major-unit" ? "major-unit" : "history";
-        syncAchievementView();
-        if (pageState.detailView === "major-unit") {
-          majorUnitSummaryEl.className = "major-unit-summary is-error";
-          majorUnitSummaryEl.innerHTML =
-            "<strong>대단원별 누적 성취도</strong><span>화면 구성 파일을 불러오지 못했습니다. 새로고침해 주세요.</span>";
-          majorUnitBody.innerHTML =
-            '<tr><td colspan="6" class="major-unit-empty">기존 시험 기록은 계속 확인할 수 있습니다.</td></tr>';
-        }
-      }
 
       function showMessage(type, text) {
         contentArea.style.display = "none";
@@ -447,26 +386,20 @@
         return "";
       }
 
-      function getScoreHighlight(percent, text) {
-        if (percent == null) return text;
+      function getScoreClass(percent) {
         const p = Number(percent);
-        let color;
-        if (p === 100) color = "#00ff00";
-        else if (p >= 80) color = "#ffa500";
-        else if (p >= 60) color = "#ffff00";
-        else color = "#ff0000";
-        return `<span style="background-color:${color};padding:1px 5px;border-radius:3px;">${text}</span>`;
+        if (p === 100) return "is-perfect";
+        if (p >= 80) return "is-good";
+        if (p >= 60) return "is-watch";
+        return "is-risk";
       }
 
-      function formatDate(value) {
-        if (!value) return "";
-        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return String(value);
-        const y = date.getFullYear();
-        const m = String(date.getMonth() + 1).padStart(2, "0");
-        const d = String(date.getDate()).padStart(2, "0");
-        return `${y}-${m}-${d}`;
+      function renderScore(percent, correct, total) {
+        if (percent == null) return "-";
+        const count = correct != null && Number(total) > 0
+          ? `<span class="score-count">${Number(correct)}/${Number(total)}</span>`
+          : "";
+        return `<span class="score-main ${getScoreClass(percent)}">${formatPercent(percent)}</span>${count}`;
       }
 
       function formatGradeLevel(value) {
@@ -537,20 +470,6 @@
         return Array.isArray(data) ? data[0] : data;
       }
 
-      async function fetchMajorUnitAchievement(token, scope, courseId) {
-        const { data, error } = await supabase
-          .schema("auto_grading")
-          .rpc("get_student_major_unit_achievement_by_token", {
-            p_token: token,
-            p_scope: scope,
-            p_course_id: courseId,
-          });
-
-        if (error) throw error;
-        if (!data) throw new Error("unauthorized");
-        return Array.isArray(data) ? data[0] : data;
-      }
-
       function renderScopeOptions(courses) {
         const options = ['<option value="all">전체 누적</option>'];
         const realCourses = courses.filter(course => !course.is_unassigned && course.course_id);
@@ -605,59 +524,22 @@
           : "-";
 
         renderHistory(history);
-        const course = result?.course || {};
-        const label = course.course_name || "선택 범위";
-        const suffix = result?.scope === "course"
-          ? (course.course_is_active ? "운영 중 강좌" : "종료된 강좌")
-          : (result?.scope === "unassigned" ? "강좌 정보가 없는 과거 기록" : "모든 강좌와 미지정 기록 합산");
-        scopeStatusEl.className = "scope-status";
-        scopeStatusEl.textContent = `${label} · ${suffix} · 시험 기록 ${history.length}건`;
-      }
-
-      async function loadMajorUnitAchievement() {
-        if (!majorUnitController) return;
-        const requestId = ++pageState.unitRequestId;
-        const { scope, courseId } = selectedScope();
-        majorUnitController.reset();
-        majorUnitViewBtn.disabled = true;
-        try {
-          const payload = await fetchMajorUnitAchievement(
-            pageState.token,
-            scope,
-            courseId,
-          );
-          if (requestId !== pageState.unitRequestId) return;
-          majorUnitController.render(payload);
-        } catch (err) {
-          if (requestId !== pageState.unitRequestId) return;
-          console.error(err);
-          majorUnitController.renderError(err);
-        } finally {
-          if (requestId === pageState.unitRequestId) majorUnitViewBtn.disabled = false;
-        }
       }
 
       async function loadSelectedAchievement() {
         const requestId = ++pageState.scopeRequestId;
-        pageState.unitRequestId += 1;
-        majorUnitViewBtn.disabled = false;
-        majorUnitController?.reset();
         const { scope, courseId } = selectedScope();
         achievementScopeEl.disabled = true;
-        scopeStatusEl.className = "scope-status";
-        scopeStatusEl.textContent = "선택한 범위의 성취도를 불러오는 중입니다...";
+        scopeStatusEl.hidden = true;
         try {
           const result = await fetchAchievement(pageState.token, scope, courseId);
           if (requestId !== pageState.scopeRequestId) return;
           renderAchievement(result);
-          if (pageState.detailView === "major-unit") {
-            await loadMajorUnitAchievement();
-          }
         } catch (err) {
           if (requestId !== pageState.scopeRequestId) return;
           console.error(err);
-          scopeStatusEl.className = "scope-status error";
           scopeStatusEl.textContent = normalizeErrorMessage(err);
+          scopeStatusEl.hidden = false;
         } finally {
           if (requestId === pageState.scopeRequestId) achievementScopeEl.disabled = false;
         }
@@ -669,7 +551,7 @@
         if (!rows || rows.length === 0) {
           const tr = document.createElement("tr");
           const td = document.createElement("td");
-          td.colSpan = 6;
+          td.colSpan = 4;
           td.className = "muted";
           td.textContent = "표시할 시험 기록이 없습니다.";
           tr.appendChild(td);
@@ -680,22 +562,16 @@
         for (const row of rows) {
           const tr = document.createElement("tr");
 
-          const tdDate = document.createElement("td");
-          tdDate.textContent = formatDate(row.event_date);
+          const isManual = row.source_type === "manual";
 
           const tdTitle = document.createElement("td");
           tdTitle.className = "title-cell";
-          if (row.source_type === "manual") {
-            // 학부모/학생용: '수동'(교사 관점) 대신 2차 없는 1회성 평가임을 나타내는 라벨
-            tdTitle.innerHTML =
-              `${escapeHtml(row.test_title ?? "-")} <span class="manual-badge">단일 평가</span>`;
-          } else {
-            tdTitle.textContent = row.test_title ?? "-";
-          }
-
-          const tdItems = document.createElement("td");
-          tdItems.textContent =
-            row.total_items != null ? String(row.total_items) : "";
+          // 두 줄을 넘는 시험명은 잘리고, 누르면 전체가 펼쳐진다.
+          // 학부모/학생용: '수동'(교사 관점) 대신 2차 없는 1회성 평가임을 나타내는 라벨
+          tdTitle.innerHTML =
+            `<button type="button" class="title-toggle" aria-expanded="false">`
+            + `<span class="title-text">${escapeHtml(row.test_title ?? "-")}</span></button>`
+            + (isManual ? '<span class="manual-badge">단일 평가</span>' : "");
 
           const r1Pct = row.round1_score_percent != null ? Number(row.round1_score_percent) : null;
           const r2Pct = row.round2_score_percent != null ? Number(row.round2_score_percent) : null;
@@ -705,18 +581,18 @@
 
           const tdR1 = document.createElement("td");
           tdR1.innerHTML = r1Pct != null
-            ? getScoreHighlight(r1Pct, formatPercent(r1Pct))
+            ? renderScore(r1Pct, row.round1_correct_count, row.total_items)
             : (isUnattempted ? "미제출" : "-");
 
-          // 2차: round1이 100점이면 2차 응시 없음 → '-', 아니면 제출된 경우에만 표시
+          // 2차: 단일 평가와 1차 100점은 2차 자체가 없으므로 빈칸으로 둔다.
+          // '-'는 2차가 있지만 아직 제출하지 않은 경우에만 표시한다.
           const tdR2 = document.createElement("td");
-          tdR2.innerHTML = (!r1Perfect && r2Pct != null)
-            ? getScoreHighlight(r2Pct, formatPercent(r2Pct))
-            : "-";
+          tdR2.innerHTML = (isManual || r1Perfect)
+            ? ""
+            : renderScore(r2Pct, row.round2_correct_count, row.total_items);
 
           // 최종: teacher_final이 있거나, round1 또는 round2가 100점일 때만 확정값 표시
           // 단, 수동시험은 teacher_final 로만 최종 확정(1차/2차 100점 자동확정 미적용)
-          const isManual = row.source_type === "manual";
           const tdFinal = document.createElement("td");
           let finalValue = null;
           if (row.teacher_final_score_percent != null) {
@@ -727,11 +603,9 @@
             finalValue = 100;
           }
           // 위 조건 모두 해당 없으면 finalValue = null → '-'
-          tdFinal.innerHTML = finalValue != null
-            ? getScoreHighlight(finalValue, formatPercent(finalValue))
-            : "-";
+          tdFinal.innerHTML = renderScore(finalValue, row.final_correct_count, row.total_items);
 
-          tr.append(tdDate, tdTitle, tdItems, tdR1, tdR2, tdFinal);
+          tr.append(tdTitle, tdR1, tdR2, tdFinal);
           historyBody.appendChild(tr);
         }
       }
@@ -806,12 +680,12 @@
       }
 
       achievementScopeEl.addEventListener("change", loadSelectedAchievement);
-      historyViewBtn.addEventListener("click", () => setAchievementView("history"));
-      majorUnitViewBtn.addEventListener("click", () => setAchievementView("major-unit"));
-      majorUnitBody.addEventListener("click", event => {
-        majorUnitController?.handleBodyClick(event);
+      historyBody.addEventListener("click", event => {
+        const toggle = event.target.closest(".title-toggle");
+        if (!toggle) return;
+        const expanded = toggle.getAttribute("aria-expanded") === "true";
+        toggle.setAttribute("aria-expanded", String(!expanded));
       });
-      syncAchievementView();
       loadPage();
     </script>
   </body>
