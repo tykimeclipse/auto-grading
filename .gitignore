@@ -19,3 +19,6 @@ build/
 .claude/
 
 _archive
+
+# archives containing local settings
+file-server.zip
