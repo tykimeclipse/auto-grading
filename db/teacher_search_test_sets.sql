@@ -191,8 +191,8 @@ order by
     when b.search_q is not null and b.test_title ilike b.search_q || '%' then 0
     else 1
   end asc,
-  b.last_used_at desc nulls last,
-  b.created_at desc nulls last,
+  -- 마지막 발행과 시험 등록 중 더 최근 시각 순. greatest는 null을 무시하므로 미발행 시험은 등록 시각을 쓴다.
+  greatest(b.last_used_at, b.created_at) desc nulls last,
   b.test_title asc,
   b.test_set_id asc
 limit greatest(coalesce(p_limit, 100), 1)
