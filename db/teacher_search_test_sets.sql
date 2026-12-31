@@ -30,6 +30,8 @@ language sql
 security definer
 set search_path to 'auto_grading', 'public'
 as $function$
+  select auto_grading.assert_admin();
+
 with params as (
   select
     nullif(btrim(p_search), '') as search_q,
@@ -199,6 +201,9 @@ limit greatest(coalesce(p_limit, 100), 1)
 offset greatest(coalesce(p_offset, 0), 0);
 $function$;
 
+revoke execute on function auto_grading.teacher_search_test_sets(
+  text, text, text, text, boolean, integer, integer
+) from public, anon;
 grant execute on function auto_grading.teacher_search_test_sets(
   text, text, text, text, boolean, integer, integer
 ) to authenticated;
@@ -237,6 +242,8 @@ language sql
 security definer
 set search_path to 'auto_grading', 'public'
 as $function$
+  select auto_grading.assert_admin();
+
 with params as (
   select nullif(btrim(p_purpose), '') as purpose_q
 ),
@@ -326,6 +333,9 @@ group by
   v.total_items;
 $function$;
 
+revoke execute on function auto_grading.teacher_get_test_set_overview(
+  uuid, text
+) from public, anon;
 grant execute on function auto_grading.teacher_get_test_set_overview(
   uuid, text
 ) to authenticated;
@@ -349,12 +359,15 @@ language sql
 security definer
 set search_path to 'auto_grading', 'public'
 as $function$
+  select auto_grading.assert_admin();
+
   select distinct btrim(ts.source_category) as source_category
   from auto_grading.test_sets ts
   where nullif(btrim(ts.source_category), '') is not null
   order by 1;
 $function$;
 
+revoke execute on function auto_grading.teacher_list_source_categories() from public, anon;
 grant execute on function auto_grading.teacher_list_source_categories() to authenticated;
 
 comment on function auto_grading.teacher_list_source_categories()

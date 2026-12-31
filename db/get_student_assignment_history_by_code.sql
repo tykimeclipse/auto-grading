@@ -38,6 +38,10 @@ declare
   v_student_id uuid;
   v_student_code text;
 begin
+  if current_setting('role', true) = 'authenticated' then
+    perform auto_grading.assert_admin();
+  end if;
+
   v_student_code := trim(p_student_code);
 
   if v_student_code is null or v_student_code = '' then

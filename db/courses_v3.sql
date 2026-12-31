@@ -197,6 +197,8 @@ as $function$
 declare
   v_next integer;
 begin
+  perform auto_grading.assert_admin();
+
   select greatest(coalesce(max(course_no), 100) + 1, 101)
     into v_next
   from auto_grading.courses;
@@ -254,6 +256,8 @@ declare
   v_vals text[] := array[]::text[];
   v_sql text;
 begin
+  perform auto_grading.assert_admin();
+
   if nullif(btrim(p_course_name), '') is null then
     raise exception 'p_course_name is required';
   end if;
@@ -538,6 +542,8 @@ language sql
 security definer
 set search_path to 'auto_grading', 'public'
 as $function$
+  select auto_grading.assert_admin();
+
 with sc_counts as (
   select
     sc.course_id,
@@ -992,7 +998,9 @@ begin
 end;
 $function$;
 
+revoke execute on function auto_grading.teacher_get_next_course_no() from public, anon;
 grant execute on function auto_grading.teacher_get_next_course_no() to authenticated;
+revoke execute on function auto_grading.teacher_create_course(text, integer, date, date, text, text) from public, anon;
 grant execute on function auto_grading.teacher_create_course(text, integer, date, date, text, text) to authenticated;
 revoke execute on function auto_grading.teacher_list_course_catalog(text, boolean, integer, integer) from public, anon;
 grant execute on function auto_grading.teacher_list_course_catalog(text, boolean, integer, integer) to authenticated, service_role;

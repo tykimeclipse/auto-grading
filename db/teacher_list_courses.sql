@@ -271,6 +271,8 @@ language sql
 security definer
 set search_path to 'auto_grading', 'public'
 as $function$
+  select auto_grading.assert_admin();
+
 with sc_summary as (
   select
     v.course_id,
@@ -326,6 +328,9 @@ limit greatest(coalesce(p_limit, 100), 1)
 offset greatest(coalesce(p_offset, 0), 0);
 $function$;
 
+revoke execute on function auto_grading.teacher_list_courses(
+  text, boolean, integer, integer
+) from public, anon;
 grant execute on function auto_grading.teacher_list_courses(
   text, boolean, integer, integer
 ) to authenticated;

@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
+    <meta name="robots" content="noindex" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>학생 성취도</title>
     <!-- 카카오톡 등에서 링크를 보낼 때 보이는 미리보기. og:url은 토큰이 빠진 주소로 연결될 수 있어 넣지 않는다. -->
@@ -315,7 +316,11 @@
       const SUPABASE_URL = "https://gspsquuyqkydqphbcuel.supabase.co";
       const SUPABASE_ANON_KEY = "sb_publishable_osq8Sjog7qDEiZ3A8toJ6Q_TQ3ATAt6";
 
-      const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      // 공개 링크 페이지이므로 항상 비로그인으로 조회한다.
+      // 같은 브라우저에 저장된 관리자 화면 로그인은 읽지도 지우지도 않는다.
+      const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      });
 
       const messageArea = document.getElementById("messageArea");
       const contentArea = document.getElementById("contentArea");

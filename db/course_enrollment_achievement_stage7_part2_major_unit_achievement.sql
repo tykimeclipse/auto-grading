@@ -678,6 +678,10 @@ declare
   v_is_unassigned boolean := false;
   v_payload jsonb;
 begin
+  if current_setting('role', true) = 'authenticated' then
+    perform auto_grading.assert_admin();
+  end if;
+
   select s.id
     into v_student_id
   from auto_grading.students s

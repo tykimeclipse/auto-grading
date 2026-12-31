@@ -22,3 +22,7 @@ _archive
 
 # archives containing local settings
 file-server.zip
+
+# test answer CSVs (keep local only; curriculum unit tables are allowed)
+csv/*.csv
+!csv/*단원정리*.csv

@@ -123,6 +123,8 @@ as $$
 declare
   v_token uuid;
 begin
+  perform auto_grading.assert_admin();
+
   if p_student_id is null then
     raise exception 'p_student_id is required';
   end if;
@@ -178,6 +180,8 @@ as $$
 declare
   v_new_token uuid;
 begin
+  perform auto_grading.assert_admin();
+
   if p_student_id is null then
     raise exception 'p_student_id is required';
   end if;

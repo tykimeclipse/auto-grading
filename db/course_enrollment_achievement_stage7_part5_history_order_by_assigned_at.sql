@@ -288,6 +288,10 @@ declare
   v_stats_payload jsonb;
   v_history jsonb := '[]'::jsonb;
 begin
+  if current_setting('role', true) = 'authenticated' then
+    perform auto_grading.assert_admin();
+  end if;
+
   select s.id
     into v_student_id
   from auto_grading.students s

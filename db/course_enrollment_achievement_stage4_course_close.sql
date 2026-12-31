@@ -53,6 +53,8 @@ language sql
 security definer
 set search_path to 'auto_grading', 'public'
 as $function$
+  select auto_grading.assert_admin();
+
 with sc_counts as (
   select
     sc.course_id,

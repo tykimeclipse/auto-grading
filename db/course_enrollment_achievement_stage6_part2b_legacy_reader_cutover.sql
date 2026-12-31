@@ -30,6 +30,10 @@ as $function$
 declare
   v_student_id uuid;
 begin
+  if current_setting('role', true) = 'authenticated' then
+    perform auto_grading.assert_admin();
+  end if;
+
   -- 기존 계약과 동일하게 is_active = true인 학생만 허용한다.
   select s.id
     into v_student_id
@@ -90,6 +94,10 @@ declare
   v_student_id uuid;
   v_student_code text;
 begin
+  if current_setting('role', true) = 'authenticated' then
+    perform auto_grading.assert_admin();
+  end if;
+
   v_student_code := trim(p_student_code);
 
   if v_student_code is null or v_student_code = '' then
